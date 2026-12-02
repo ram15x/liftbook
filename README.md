@@ -103,3 +103,11 @@ Not covered: real phones, real keyboards, real camera. Those need a person.
 - Splash loader (barbell plates loading, one quote) shows on cold start for about 1.3 s; shorter with reduced motion; never longer than 5 s. Skipped under automated tests.
 - Motion: view enter on tab change, count-up on Totals numbers, press and hover states, card entrance, skeleton class for AI loading. `prefers-reduced-motion` turns it all off.
 - Quotes are original, in `quotes.js`; the Train screen shows one per day when nothing is logged.
+
+## v7: AI Coach, Groq or OpenRouter
+- **Providers:** More > AI lets you pick Groq or OpenRouter. Keys are stored per provider on the device and left out of backups. Groq's browser CORS was checked from a real browser; everything else about both APIs is covered by mocks in the tests, not by live calls.
+- **Coach tab (Ram):** the "Muscle check" (last trained, this week, 4-week average, flags like "still recovering") is computed in code, with no AI. Questions (today's plan, week review, diet check, compare two exercises, free question) send those computed facts to the model with a blunt, facts-only system prompt. Plan picks must be exercise ids from your own library; anything else is dropped. Answers are escaped text and marked AI.
+- **Exercise search:** type a machine name in the picker; if the library lacks it, "Ask AI to identify" proposes name, muscles and equipment. You review and can edit before it is added. If the model is not sure it says so and nothing is created.
+- **Food search:** type a food in Add food and tap "Ask AI to estimate"; it goes through the same review screen as photos.
+- **Personas:** `coach.js` holds them. Adding a coach means adding one entry and drawing its avatar.
+- **Limits:** model answers can be wrong. The app checks structure (ids, muscle names, number ranges), not truth.

@@ -3,6 +3,7 @@ import * as DB from './db.js';
 import * as L from './llm.js';
 import { SEED_EXERCISES, SEED_V, EQUIPMENT, PORTABLE, PRESETS } from './exercises.js';
 import { quoteOfDay, randomQuote } from './quotes.js';
+import { PERSONAS, persona } from './coach.js';
 import { bodySvg, FULL_VIEWBOX, VIEW_MUSCLES } from './body.js';
 
 const KEY = 'liftbook.v1'; // legacy localStorage key (v1 data is migrated into IndexedDB)
@@ -31,7 +32,7 @@ function blank() {
     foods: [],
     profile: { sex: 'm', age: '', cm: '', kg: '', activity: 'light', goal: 'maintain', proteinPerKg: 1.8, diet: 'non-vegetarian', meals: 4, cuisine: 'South Indian', notes: '' },
     plan: null,
-    ai: { key: '', visionModel: '', textModel: '' },
+    ai: { provider: 'openrouter', key: '', visionModel: '', textModel: '', groqKey: '', groqVision: '', groqText: '', persona: 'ram' },
   };
 }
 function merge(raw) {
@@ -73,7 +74,7 @@ function legacy() {
 }
 let S = blank();
 let db = null;
-const ui = { showAll: false, mapScope: 'week', mapView: 'front', sel: null, vb: null, tab: 'train', sub: { train: 'log', progress: 'totals', food: 'today' }, week: C.weekStart(today()), day: today(), rest: null, openHist: null, models: [], strEx: null, cards: [], drafts: {}, histN: 40, cardsDay: null, totP: 'week', totA: C.ymd(new Date()), pickMuscle: null };
+const ui = { showAll: false, mapScope: 'week', mapView: 'front', sel: null, vb: null, tab: 'train', sub: { train: 'log', progress: 'totals', food: 'today' }, week: C.weekStart(today()), day: today(), rest: null, openHist: null, models: [], strEx: null, cards: [], drafts: {}, histN: 40, cardsDay: null, totP: 'week', totA: C.ymd(new Date()), pickMuscle: null, coach: { busy: '', plan: null, log: [], a: '', b: '', q: '' } };
 
 let saveT = null, dirty = false;
 function save() { dirty = true; clearTimeout(saveT); saveT = setTimeout(flush, 250); }
@@ -96,7 +97,7 @@ async function pullIfStale() {
     if (dirty) return; // user edited while we were reading; keep their edit, it saves next
     const keep = S.ai;
     S = merge({ ...d.kv, sessions: d.sessions, exercises: d.exercises, templates: d.templates, meals: d.meals, weights: d.weights, foods: d.foods });
-    if (!S.ai?.key) S.ai = keep;
+    if (!S.ai?.key && !S.ai?.groqKey) S.ai = keep;
     myStamp = cur; render();
   } catch (e) { /* keep what we have */ }
 }
@@ -529,11 +530,17 @@ function viewFoodToday() {
     </div></div>`;
 }
 
+function aiCfg() {
+  const a = S.ai, g = a.provider === 'groq';
+  return { provider: g ? 'groq' : 'openrouter', name: g ? 'Groq' : 'OpenRouter', key: g ? a.groqKey : a.key, vision: g ? a.groqVision : a.visionModel, text: g ? (a.groqText || a.groqVision) : (a.textModel || a.visionModel) };
+}
+const aiArgs = (kind) => { const c = aiCfg(); return { provider: c.provider, key: c.key, model: kind === 'vision' ? c.vision : c.text }; };
 function aiReady(kind) {
-  const m = kind === 'vision' ? S.ai.visionModel : S.ai.textModel || S.ai.visionModel;
-  if (!S.ai.key || !m) { toast('Add your OpenRouter key and a model first (More → AI).'); closeOverlay(); ui.tab = 'more'; render(); return null; }
+  const c = aiCfg(), m = kind === 'vision' ? c.vision : c.text;
+  if (!c.key || !m) { toast(`Add your ${c.name} key and a model first (More → AI).`); closeOverlay(); ui.tab = 'more'; render(); return null; }
   return m;
 }
+const AI_WARN = '<div class="aiwarn" role="note"><b>AI-generated.</b> It can be wrong or out of date. Check the numbers yourself. This is not medical advice.</div>';
 
 function openAddFood() {
   openOverlay(`<div class="row sp"><b>Add food</b><button class="btn sm" data-act="closeov">Close</button></div>
@@ -542,7 +549,7 @@ function openAddFood() {
       <button class="btn" data-act="foodcode">▦ Barcode</button><button class="btn" data-act="foodman">⌨ Manual</button></div>
     <input type="file" id="photo" accept="image/*" capture="environment" hidden>
     <input type="search" id="fq" placeholder="Search my foods" aria-label="Search my foods">
-    <div class="list" id="flist">${foodList('')}</div>`);
+    <div class="list" id="flist">${foodList('')}</div><div id="fslot"></div>`);
 }
 function foodList(q) {
   q = q.trim().toLowerCase();
@@ -692,9 +699,69 @@ function viewDiet() {
     </div></div>`;
 }
 
+
+// ---------- Coach ----------
+const flagLine = (m) => m.flags.length ? m.flags.join('; ') : 'ok';
+function coachHeadline(ms) {
+  const hot = ms.filter((m) => m.daysSince !== null && m.daysSince <= 1).map((m) => m.muscle);
+  const cold = ms.filter((m) => m.daysSince !== null && m.daysSince >= 10).sort((a, b) => b.daysSince - a.daysSince);
+  const none = ms.every((m) => m.daysSince === null);
+  if (none) return 'Nothing logged yet. Log a few sessions and I can say something useful.';
+  const parts = [];
+  if (hot.length) parts.push(`${hot.join(' and ')} ${hot.length > 1 ? 'were' : 'was'} hit within the last day. Leave ${hot.length > 1 ? 'them' : 'it'} alone today.`);
+  if (cold.length) parts.push(`${cold[0].muscle} has not been trained for ${cold[0].daysSince} days.`);
+  return parts.join(' ') || 'No muscle is being hammered or ignored right now. Keep the pattern going.';
+}
+function coachFactsNow() { return C.coachFacts({ sessions: S.sessions, exercises: S.exercises, meals: S.meals, weights: S.weights, profile: S.profile, today: today(), indirect: S.settings.indirect }); }
+function viewCoach() {
+  const P = persona(S.ai.persona), cc = ui.coach, c = aiCfg(), ready = !!(c.key && c.text);
+  const ms = C.muscleStatus(S.sessions.filter((x) => x.done), S.exercises, today(), { indirect: S.settings.indirect });
+  const exOpts = (sel) => `<option value="">Choose…</option>${[...S.exercises].sort((a, b) => a.name.localeCompare(b.name)).map((e) => opt(e.id, sel, esc(e.name))).join('')}`;
+  const plan = cc.plan, dis = cc.busy ? 'disabled' : '';
+  const logHtml = cc.log.map((x) => `<div class="card coachans"><div class="mute small"><b>${esc(x.title)}</b> · ${esc(x.at)} <span class="pill">AI</span></div><div class="ans">${esc(x.text).replace(/\n{2,}/g, '<br><br>').replace(/\n/g, '<br>')}</div></div>`).join('');
+  return `<div class="cols"><div class="col">
+    <div class="card coachhead"><div class="av">${P.avatar(cc.busy ? 'think' : 'idle')}</div>
+      <div class="grow"><div class="cname">${esc(P.name)}</div><div class="mute small">${esc(P.tag)}</div><p class="say">${esc(coachHeadline(ms))}</p></div></div>
+    ${AI_WARN}
+    ${ready ? '' : `<div class="card"><b>${esc(P.name)} needs a key to answer.</b><div class="mute small" style="margin:4px 0 8px">Add a free Groq or OpenRouter key to unlock the questions below. The muscle check works without one.</div><button class="btn sm" data-act="goto" data-tab="more">Open AI settings</button></div>`}
+    <h2>Ask ${esc(P.name)}</h2>
+    <div class="btns"><button class="btn pri" data-act="coachplan" ${dis}>What should I train today?</button>
+      <button class="btn" data-act="coachtask" data-k="week" ${dis}>Review my week</button>
+      <button class="btn" data-act="coachtask" data-k="diet" ${dis}>Diet check</button></div>
+    <div class="card" style="margin-top:10px"><b>Compare two exercises</b>
+      <div class="row" style="margin-top:6px"><select data-act="cca" aria-label="First exercise">${exOpts(cc.a)}</select><select data-act="ccb" aria-label="Second exercise">${exOpts(cc.b)}</select></div>
+      <button class="btn block" style="margin-top:8px" data-act="coachtask" data-k="cmp" ${dis}>Compare</button></div>
+    <div class="row" style="margin-top:10px"><input type="text" id="cq" placeholder="Ask anything about your training" aria-label="Ask the coach" value="${esc(cc.q)}"><button class="btn" data-act="coachtask" data-k="ask" ${dis}>Ask</button></div>
+    </div><div class="col">
+    ${cc.busy ? `<div class="card"><b>${esc(cc.busy)}</b><div class="skel" style="height:14px"></div><div class="skel" style="height:14px;width:80%"></div><div class="skel" style="height:14px;width:60%"></div><button class="btn sm" data-act="coachcancel">Cancel</button></div>` : ''}
+    ${plan ? `<div class="card plan"><div class="mute small"><b>Today's suggestion</b> <span class="pill">AI</span></div><p class="say" style="margin:6px 0">${esc(plan.verdict)}</p>
+      ${plan.picks.map((p) => { const e = exById(p.id); return e ? `<div class="row sp pick"><span><b>${esc(e.name)}</b> <span class="mute small">${p.sets} × ${esc(p.reps)}</span><br><small class="mute">${esc(p.why)}</small></span><button class="btn sm" data-act="coachadd" data-id="${esc(p.id)}">+ Add</button></div>` : ''; }).join('')}
+      ${plan.warnings.map((w) => `<div class="small warnt" style="margin-top:6px">⚠ ${esc(w)}</div>`).join('')}
+      <button class="btn block" style="margin-top:8px" data-act="coachaddall">Add all to today's workout</button></div>` : ''}
+    ${logHtml}
+    <h2>Muscle check <span class="pill">computed, not AI</span></h2>
+    <div class="card">${ms.map((m) => `<div class="row sp mchk" style="margin:6px 0"><span><b>${m.muscle}</b><br><small class="mute">${m.lastDate ? (m.daysSince === 0 ? 'today' : m.daysSince === 1 ? 'yesterday' : `${m.daysSince} days ago`) : 'never'} · this week ${m.thisWeekSets} · avg ${m.avgWeeklySets4w}/wk</small></span><small class="${m.flags.length ? 'warnt' : 'mute'}" style="text-align:right;max-width:55%">${esc(flagLine(m))}</small></div>`).join('')}
+      <div class="mute small" style="margin-top:8px">Working sets only. The average is over the 4 full weeks before this one.</div></div>
+    </div></div>`;
+}
+async function coachRun(label, fn) {
+  const cc = ui.coach; if (cc.busy) return;
+  if (!aiReady('text')) return;
+  cc.busy = label; ui.abort = new AbortController(); const sig = ui.abort.signal; render();
+  try { const r = await fn(sig); if (!sig.aborted) return r; }
+  catch (e) { if (e.name !== 'AbortError' && !sig.aborted) toast(e.message); }
+  finally { if (!sig.aborted) cc.busy = ''; if (ui.tab === 'coach') render(); }
+}
+const hhmm = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+function coachAddEx(id) {
+  if (!exById(id) || ui.cards.includes(id) || todaySession()?.entries.some((e) => e.exId === id)) return false;
+  ui.cards.push(id); ui.drafts[id] = lastRows(id); return true;
+}
+
+
 // ---------- More ----------
 function viewMore() {
-  const s = S.settings, ai = S.ai;
+  const s = S.settings, ai = S.ai, aiC = aiCfg();
   const vm = ui.models.filter((m) => m.vision), tm = ui.models;
   return `
     <div class="card"><label class="mute small">Weight unit</label>
@@ -705,16 +772,17 @@ function viewMore() {
       <div class="row" style="margin-top:6px"><div class="grow"><label class="mute small">Guide range, low</label><input type="number" inputmode="numeric" data-act="lo" value="${s.lo}"></div>
       <div class="grow"><label class="mute small">high</label><input type="number" inputmode="numeric" data-act="hi" value="${s.hi}"></div></div></div>
     <div class="btns"><button class="btn" data-act="gymmanage">Gyms and equipment</button><button class="btn" data-act="exmanage">Manage exercises</button></div>
-    <h2>AI (for photo, describe and meal plans)</h2>
-    <div class="card"><label class="mute small">OpenRouter key</label>
-      <input type="password" autocomplete="off" data-act="aikey" value="${esc(ai.key)}" placeholder="sk-or-..." aria-label="OpenRouter key">
+    <h2>AI (coach, exercise lookup, food, meal plans)</h2>
+    <div class="card"><div class="seg" role="group" aria-label="AI provider">${['openrouter', 'groq'].map((p) => `<button data-act="aiprov" data-v="${p}" aria-pressed="${aiC.provider === p}">${L.PROVIDERS[p].name}</button>`).join('')}</div>
+      <label class="mute small" style="display:block;margin-top:8px">${aiC.name} key (<a href="${L.PROVIDERS[aiC.provider].keyUrl}" target="_blank" rel="noopener">get one</a>)</label>
+      <input type="password" autocomplete="off" data-act="aikey" value="${esc(aiC.key)}" placeholder="${L.PROVIDERS[aiC.provider].keyHint}" aria-label="${aiC.name} key">
       <label class="mute small">Model for photos (must support images)</label>
-      <input type="text" list="vm" data-act="aivm" value="${esc(ai.visionModel)}" placeholder="e.g. a vision model id" aria-label="Vision model"><datalist id="vm">${vm.map((m) => `<option value="${esc(m.id)}">${m.free ? 'free · ' : ''}${esc(m.name)}</option>`).join('')}</datalist>
-      <label class="mute small">Model for text and meal plans (blank = same as photo model)</label>
-      <input type="text" list="tm" data-act="aitm" value="${esc(ai.textModel)}" aria-label="Text model"><datalist id="tm">${tm.map((m) => `<option value="${esc(m.id)}">${m.free ? 'free · ' : ''}${esc(m.name)}</option>`).join('')}</datalist>
+      <input type="text" list="vm" data-act="aivm" value="${esc(aiC.vision)}" placeholder="e.g. a vision model id" aria-label="Vision model"><datalist id="vm">${vm.map((m) => `<option value="${esc(m.id)}">${m.free ? 'free · ' : ''}${esc(m.name)}</option>`).join('')}</datalist>
+      <label class="mute small">Model for coach, lookups and meal plans (blank = same as photo model)</label>
+      <input type="text" list="tm" data-act="aitm" value="${esc(aiC.provider === 'groq' ? ai.groqText : ai.textModel)}" aria-label="Text model"><datalist id="tm">${tm.map((m) => `<option value="${esc(m.id)}">${m.free ? 'free · ' : ''}${esc(m.name)}</option>`).join('')}</datalist>
       <div class="btns" style="margin-top:8px"><button class="btn sm" data-act="loadmodels">Load model list</button><button class="btn sm" data-act="testai">Test connection</button></div>
-      <div class="mute small" style="margin-top:6px">${ui.models.length ? `${ui.models.length} models loaded (${vm.length} with vision, ${ui.models.filter((m) => m.free).length} free).` : 'Tap "Load model list" to see what your key can use. Free models change often and some log prompts, so check OpenRouter’s privacy settings.'}</div>
-      <div class="mute small">Your key stays on this device and goes only to OpenRouter. Photos and text go to OpenRouter and the model provider. The key is left out of backups.</div></div>
+      <div class="mute small" style="margin-top:6px">${ui.models.length ? `${ui.models.length} models loaded (${vm.length} with vision${aiC.provider === 'groq' ? ', guessed from the model name' : ''}, ${ui.models.filter((m) => m.free).length} free).` : `Tap "Load model list" to see what your key can use.${aiC.provider === 'groq' ? ' Groq needs the key first.' : ' Free models change often and some log prompts, so check OpenRouter’s privacy settings.'}`}</div>
+      <div class="mute small">Keys are stored per provider on this device and go only to that provider. Photos and text go to ${aiC.name} and the model provider. Keys are left out of backups.</div></div>
     <h2>Your data</h2>
     <p class="mute small">Stored in a database in this browser, on this device. Nothing is uploaded unless you use the AI features. Clearing site data erases it, so export now and then.</p>
     <div class="btns"><button class="btn" data-act="exportjson">Backup (JSON)</button><button class="btn" data-act="exportcsv">Workouts CSV</button><button class="btn" data-act="exportfood">Food CSV</button><button class="btn" data-act="importjson">Restore JSON</button></div>
@@ -741,17 +809,28 @@ function pickerList(q) {
     + (hidden ? `<button class="item" data-act="showall"><span class="mute">${hidden} more need equipment not ticked for this gym</span><small>Show</small></button>` : '')
     || `<div class="empty">No match. Create it below.</div>`;
 }
+const aiexBtn = (q) => (q.trim().length >= 2 ? `<button class="item aihelp" data-act="aiex"><span>✨ Ask AI to identify “${esc(q.trim())}”</span><small>machine or exercise</small></button>` : '');
 function openPicker(mode, selected = []) {
   ui.showAll = false; ui.pickMuscle = null;
   ui.picker = { mode, selected: [...selected] };
   openOverlay(`<div class="row"><input type="search" id="q" placeholder="Search exercises or muscles" aria-label="Search exercises"><button class="btn" data-act="closeov">${mode === 'tpl' ? 'Done' : 'Cancel'}</button></div>
     <div class="chips pm">${C.MUSCLES.map((m) => `<button class="chip" data-act="pickm" data-v="${m}" aria-pressed="false">${m}</button>`).join('')}</div>
     <div class="mute small">Showing what ${esc(gym().name)} has${ui.showAll ? ' (all exercises shown)' : ''}.</div>
-    <div class="list" id="plist">${pickerList('')}</div>
+    <div class="list" id="plist">${pickerList('')}</div><div id="aislot"></div>
     <details><summary class="mute small" style="min-height:36px">Create a new exercise</summary>
       <div class="row" style="margin-top:6px"><input type="text" id="nn" placeholder="Name"><select id="np">${C.MUSCLES.map((m) => `<option>${m}</option>`).join('')}</select></div>
       <select id="ne" style="margin-top:6px" aria-label="Equipment"><option value="">No equipment</option>${EQUIPMENT.map((e) => `<option value="${e.id}">${esc(e.name)}</option>`).join('')}</select>
       <button class="btn block" style="margin-top:8px" data-act="createex">Create</button></details>`);
+}
+function renderAiEx() {
+  const r = ui.aiex, g = gym(), needGym = r.needs[0] && !g.equip.includes(r.needs[0]), eqName = EQUIPMENT.find((e) => e.id === r.needs[0])?.name;
+  openOverlay(`<div class="row sp"><b>AI found this</b><button class="btn sm" data-act="aiexback">Back</button></div>${AI_WARN}
+    <div class="card"><label class="mute small">Name</label><input type="text" id="aen" value="${esc(r.name)}" aria-label="Exercise name">
+      <label class="mute small">Main muscle (check this)</label><select id="aep" aria-label="Main muscle">${C.MUSCLES.map((m) => opt(m, r.primary, m)).join('')}</select>
+      <div class="mute small" style="margin-top:6px">Also works: ${r.secondary.length ? r.secondary.join(', ') : 'nothing notable'}${eqName ? ` · Equipment type: ${esc(eqName)}` : ''}</div>
+      ${r.note ? `<div class="small" style="margin-top:6px">${esc(r.note)}</div>` : ''}
+      ${needGym ? `<label class="chk" style="margin-top:8px"><input type="checkbox" id="aeg" checked> Mark ${esc(eqName)} as available at ${esc(g.name)}</label>` : ''}</div>
+    <button class="btn pri block" data-act="aiexadd">Add to my exercises</button>`);
 }
 function editTemplate(id) {
   const t = id ? S.templates.find((x) => x.id === id) : { id: uid(), name: '', ex: [] };
@@ -798,11 +877,11 @@ function openExEdit(id) {
 // ---------- Render ----------
 function render() {
   document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-current', String(b.dataset.tab === ui.tab)));
-  const titles = { train: 'Train', food: 'Food', progress: 'Progress', more: 'More' };
+  const titles = { train: 'Train', food: 'Food', progress: 'Progress', coach: 'Coach', more: 'More' };
   $('#top').innerHTML = `<h1>${titles[ui.tab]}</h1>${ui.rest ? '<button class="rest" id="rest" hidden></button>' : ''}`;
-  $('#view').classList.toggle('narrow', ui.tab === 'more' || (ui.tab === 'progress' && ui.sub.progress === 'weight') || (ui.tab === 'train' && ui.sub.train === 'program') || (ui.tab === 'food' && ui.sub.food === 'targets'));
+  $('#view').classList.toggle('narrow', ui.tab === 'more' || ui.tab === 'coach' || (ui.tab === 'progress' && ui.sub.progress === 'weight') || (ui.tab === 'train' && ui.sub.train === 'program') || (ui.tab === 'food' && ui.sub.food === 'targets'));
   const vkey = `${ui.tab}/${ui.sub[ui.tab] || ''}`, fresh = vkey !== ui.vkey; ui.vkey = vkey;
-  $('#view').innerHTML = { train: viewTrain, food: viewFood, progress: viewProgress, more: viewMore }[ui.tab]();
+  $('#view').innerHTML = { train: viewTrain, food: viewFood, progress: viewProgress, coach: viewCoach, more: viewMore }[ui.tab]();
   $('#view').classList.toggle('enter', fresh);
   if (fresh) countUp();
   if (ui.focusCard) { const el = document.querySelector(`[data-card="${CSS.escape(ui.focusCard)}"]`); ui.focusCard = null; el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
@@ -840,7 +919,7 @@ function download(name, text, type) {
   const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click();
   setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 500);
 }
-const exportable = () => ({ ...S, ai: { ...S.ai, key: '' } }); // never write the API key into a backup
+const exportable = () => ({ ...S, ai: { ...S.ai, key: '', groqKey: '' } }); // never write the API key into a backup
 function foodCSV() {
   const q = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
   return ['date,meal,name,grams,kcal,protein_g,carbs_g,fat_g,source', ...[...S.meals].sort((a, b) => (a.date < b.date ? -1 : 1)).map((m) => [m.date, m.meal, m.name, m.grams, m.kcal, m.p, m.c, m.f, m.src].map(q).join(','))].join('\n') + '\n';
@@ -991,7 +1070,64 @@ document.addEventListener('click', async (e) => {
     case 'fooddesc': if (aiReady('text')) openDescribe(); break;
     case 'descgo': {
       const description = $('#desc').value.trim(); if (!description) { toast('Describe what you ate'); break; }
-      const r = await runAI('Estimating…', () => L.foodFromText({ key: S.ai.key, model: S.ai.textModel || S.ai.visionModel, description }));
+      const r = await runAI('Estimating…', () => L.foodFromText({ ...aiArgs('text'), description }));
+      if (r) showReview(r.items, 'text', r.dropped); break;
+    }
+    // coach
+    case 'coachplan': {
+      const P = persona(S.ai.persona), eq = equipSet(), facts = coachFactsNow();
+      const library = S.exercises.filter((e) => C.exAvailable(e, eq)).slice(0, 120);
+      const r = await coachRun(`${P.name} is looking at your week…`, (signal) => L.coachPlan({ ...aiArgs('text'), persona: P, facts, library, signal }));
+      if (r) { ui.coach.plan = r; render(); }
+      break;
+    }
+    case 'coachtask': {
+      const P = persona(S.ai.persona), cc = ui.coach, facts = coachFactsNow(), k = d.k;
+      const ex = (id) => { const e = exById(id); return e ? { name: e.name, primary: e.primary, secondary: e.secondary, bestE1rm: Math.round(C.bestE1rm(S.sessions, id)) || null } : null; };
+      let task, title;
+      if (k === 'week') { title = 'Week review'; task = 'Review the recent sessions and the 4-week averages. Say what is working, what is a problem (spam on one muscle, neglected muscles, stalled lifts, too few sessions) and what to change next week. Cite numbers from the facts.'; }
+      else if (k === 'diet') { title = 'Diet check'; task = `Compare foodThisWeek with targets. If fewer than 3 days were logged, say the data is too thin to judge and what to log. Otherwise say whether calories and protein are on target for the stated goal, the most likely problem, and 3 concrete fixes with ordinary foods that fit the diet (${S.profile.diet}, ${S.profile.cuisine}). Do not give medical advice.`; }
+      else if (k === 'cmp') {
+        const A = ex(cc.a), B = ex(cc.b);
+        if (!A || !B || cc.a === cc.b) { toast('Pick two different exercises'); break; }
+        title = `${A.name} vs ${B.name}`; facts.compare = [A, B];
+        task = 'Compare the two exercises in facts.compare for this person: which is the better main choice for their goal and recent training, the real trade-offs (stability, range of motion, joint stress, equipment), and when each makes sense. Pick one and say why. Do not claim research you cannot name.';
+      } else {
+        const q = ($('#cq')?.value || cc.q).trim(); if (!q) { toast('Type a question first'); break; }
+        cc.q = q; title = q.length > 40 ? q.slice(0, 38) + '…' : q;
+        task = `The user asks: <<<${q}>>>\nAnswer using the facts. If it needs data you do not have, say so.`;
+      }
+      const r = await coachRun(`${P.name} is thinking…`, (signal) => L.coachAsk({ ...aiArgs('text'), persona: P, facts, task, signal }));
+      if (r) { cc.log.unshift({ title, at: hhmm(), text: r.trim() }); cc.log = cc.log.slice(0, 6); if (k === 'ask') cc.q = ''; render(); }
+      break;
+    }
+    case 'coachcancel': ui.abort?.abort(); ui.coach.busy = ''; render(); break;
+    case 'coachadd': { const ok = coachAddEx(d.id); if (ok) { ui.tab = 'train'; ui.sub.train = 'log'; ui.focusCard = d.id; render(); toast(`${exById(d.id).name} added to today`); } else toast("Already in today's workout"); break; }
+    case 'coachaddall': { let n = 0; for (const p of ui.coach.plan?.picks || []) if (coachAddEx(p.id)) n++; if (n) { ui.tab = 'train'; ui.sub.train = 'log'; render(); toast(`${n} exercise${n === 1 ? '' : 's'} added`); } else toast("Those are already in today's workout"); break; }
+    // AI lookup in pickers
+    case 'aiex': {
+      const query = ($('#q')?.value || '').trim(); if (query.length < 2) { toast('Type the machine or exercise name first'); break; }
+      if (!aiReady('text')) break;
+      ui.pending = { mode: ui.picker?.mode || 'log', selected: [...(ui.picker?.selected || [])], query };
+      const r = await runAI('Looking it up…', () => L.exerciseFromText({ ...aiArgs('text'), query, equipment: EQUIPMENT }));
+      if (r === null) break;
+      if (!r) { openPicker(ui.pending.mode, ui.pending.selected); $('#q').value = query; $('#plist').innerHTML = pickerList(query); toast('The AI could not place that confidently. Create it by hand below.'); break; }
+      ui.aiex = r; renderAiEx(); break;
+    }
+    case 'aiexadd': {
+      const r = ui.aiex, nm = ($('#aen')?.value || r.name).trim().slice(0, 60), pr = $('#aep')?.value || r.primary;
+      if (!nm || !C.MUSCLES.includes(pr)) { toast('Name and muscle are needed'); break; }
+      if (S.exercises.some((e) => e.name.toLowerCase() === nm.toLowerCase())) { toast('You already have an exercise with that name'); break; }
+      S.exercises.push({ id: uid(), name: nm, primary: pr, secondary: r.secondary.filter((m) => m !== pr), needs: r.needs });
+      const g = gym(); if ($('#aeg')?.checked && r.needs[0] && !g.equip.includes(r.needs[0])) g.equip.push(r.needs[0]);
+      save(); const p = ui.pending || { mode: 'log', selected: [] }; ui.aiex = null;
+      openPicker(p.mode, p.selected); $('#q').value = nm; $('#plist').innerHTML = pickerList(nm); toast(`${nm} added`); break;
+    }
+    case 'aiexback': { const p = ui.pending || { mode: 'log', selected: [] }; ui.aiex = null; openPicker(p.mode, p.selected); if (p.query) { $('#q').value = p.query; $('#plist').innerHTML = pickerList(p.query); } break; }
+    case 'aifood': {
+      const q = ($('#fq')?.value || '').trim(); if (q.length < 2) { toast('Type a food name first'); break; }
+      if (!aiReady('text')) break;
+      const r = await runAI('Estimating…', () => L.foodFromText({ ...aiArgs('text'), description: q }));
       if (r) showReview(r.items, 'text', r.dropped); break;
     }
     case 'cancelai': ui.abort?.abort(); closeOverlay(); break;
@@ -1047,7 +1183,7 @@ document.addEventListener('click', async (e) => {
     case 'genplan': {
       if (!aiReady('text')) break;
       const t = C.targets(S.profile); if (!t) break;
-      const meals = await runAI('Planning a day…', () => L.mealPlan({ key: S.ai.key, model: S.ai.textModel || S.ai.visionModel, targets: t, prefs: S.profile }));
+      const meals = await runAI('Planning a day…', () => L.mealPlan({ ...aiArgs('text'), targets: t, prefs: S.profile }));
       if (meals) { S.plan = { at: Date.now(), meals }; save(); closeOverlay(); render(); }
       break;
     }
@@ -1057,10 +1193,23 @@ document.addEventListener('click', async (e) => {
       save(); toast(`${m.name} logged`); break;
     }
     // more
-    case 'loadmodels': try { ui.models = await L.listModels(); render(); } catch (err) { toast(err.message); } break;
+    case 'aiprov': S.ai.provider = d.v === 'groq' ? 'groq' : 'openrouter'; ui.models = []; save(); render(); break;
+    case 'loadmodels': {
+      const c = aiCfg();
+      try {
+        ui.models = await L.listModels({ provider: c.provider, key: c.key });
+        if (c.provider === 'groq') { // fill blanks with a sensible pick; the user can change it
+          const pick = (re) => ui.models.find((m) => re.test(m.id))?.id || '';
+          if (!S.ai.groqText) S.ai.groqText = pick(/llama-3\.3-70b/) || pick(/70b/);
+          if (!S.ai.groqVision) S.ai.groqVision = ui.models.find((m) => m.vision)?.id || '';
+          save();
+        }
+        render();
+      } catch (err) { toast(err.message); }
+      break;
+    }
     case 'testai': {
-      const model = S.ai.textModel || S.ai.visionModel;
-      try { await L.chat({ key: S.ai.key, model, messages: [{ role: 'user', content: 'Reply with the single word: ok' }], maxTokens: 10 }); toast('Connected. The key and model work.'); }
+      try { await L.chat({ ...aiArgs('text'), messages: [{ role: 'user', content: 'Reply with the single word: ok' }], maxTokens: 10 }); toast('Connected. The key and model work.'); }
       catch (err) { toast(err.message); }
       break;
     }
@@ -1127,8 +1276,8 @@ document.addEventListener('keydown', (e) => {
 document.addEventListener('input', (e) => {
   const c = e.target; if (c.dataset?.cf && c.dataset.k === 'd') { const row = ui.drafts[c.dataset.ex]?.[+c.dataset.i]; if (row) row[c.dataset.cf] = c.value.replace(',', '.'); return; }
   const t = e.target;
-  if (t.id === 'q') { $('#plist').innerHTML = pickerList(t.value); return; }
-  if (t.id === 'fq') { $('#flist').innerHTML = foodList(t.value); return; }
+  if (t.id === 'q') { $('#plist').innerHTML = pickerList(t.value); $('#aislot').innerHTML = aiexBtn(t.value); return; }
+  if (t.id === 'fq') { $('#flist').innerHTML = foodList(t.value); $('#fslot').innerHTML = t.value.trim().length >= 2 ? `<button class="item aihelp" data-act="aifood"><span>✨ Ask AI to estimate “${esc(t.value.trim())}”</span><small>nutrition per portion</small></button>` : ''; return; }
   if (t.dataset.rv) {
     const [i, f] = t.dataset.rv.split(':'), x = ui.review.items[+i];
     if (f === 'name') { x.name = t.value; return; }
@@ -1154,7 +1303,7 @@ document.addEventListener('change', async (e) => {
   if (t.id === 'photo') {
     const f = t.files[0]; if (!f) return;
     const model = aiReady('vision'); if (!model) return;
-    const r = await runAI('Reading your photo…', async () => L.foodFromPhoto({ key: S.ai.key, model, dataUrl: await L.resizeImage(f) }));
+    const r = await runAI('Reading your photo…', async () => L.foodFromPhoto({ ...aiArgs('vision'), dataUrl: await L.resizeImage(f) }));
     t.value = '';
     if (r) showReview(r.items, 'photo', r.dropped);
     return;
@@ -1183,9 +1332,11 @@ document.addEventListener('change', async (e) => {
   else if (a === 'unit') { S.settings.unit = t.value; save(); }
   else if (a === 'autorest') { S.settings.autoRest = +t.value; save(); }
   else if (a === 'indirect') { S.settings.indirect = t.checked; save(); }
-  else if (a === 'aikey') { S.ai.key = t.value.trim(); save(); }
-  else if (a === 'aivm') { S.ai.visionModel = t.value.trim(); save(); }
-  else if (a === 'aitm') { S.ai.textModel = t.value.trim(); save(); }
+  else if (a === 'cca') ui.coach.a = t.value;
+  else if (a === 'ccb') ui.coach.b = t.value;
+  else if (a === 'aikey') { S.ai[S.ai.provider === 'groq' ? 'groqKey' : 'key'] = t.value.trim(); save(); }
+  else if (a === 'aivm') { S.ai[S.ai.provider === 'groq' ? 'groqVision' : 'visionModel'] = t.value.trim(); save(); }
+  else if (a === 'aitm') { S.ai[S.ai.provider === 'groq' ? 'groqText' : 'textModel'] = t.value.trim(); save(); }
   else if (a === 'lo' || a === 'hi') {
     const n = Math.round(Number(t.value)), next = { ...S.settings, [a]: n };
     if (!(n >= 1 && n <= 60 && next.lo < next.hi)) { toast('Range must be whole numbers with low below high'); t.value = S.settings[a]; return; }

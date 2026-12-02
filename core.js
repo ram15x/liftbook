@@ -536,3 +536,59 @@ export function totals(sessions, meals, weights, exercises, period, anchor) {
   }
   return t;
 }
+
+// ---------- AI Coach: facts computed in code, never by the model ----------
+// The model only gets these numbers and is told to argue from them. It is not asked to count anything.
+
+// Validate an exercise the model proposes (e.g. a gym-specific machine). Untrusted input.
+export function normExercise(raw, equipIds = []) {
+  if (!raw || typeof raw !== 'object' || raw.unknown === true) return null;
+  const name = typeof raw.name === 'string' ? raw.name.replace(/[<>]/g, '').trim().slice(0, 60) : '';
+  const primary = MUSCLES.find((m) => m.toLowerCase() === String(raw.primary || '').toLowerCase());
+  if (!name || !primary) return null;
+  const secondary = [...new Set((Array.isArray(raw.secondary) ? raw.secondary : []).map((s) => MUSCLES.find((m) => m.toLowerCase() === String(s).toLowerCase())).filter((m) => m && m !== primary))].slice(0, 3);
+  const eq = typeof raw.equipment === 'string' && equipIds.includes(raw.equipment) ? raw.equipment : '';
+  const note = typeof raw.note === 'string' ? raw.note.replace(/[<>]/g, '').slice(0, 200) : '';
+  return { name, primary, secondary, needs: eq ? [eq] : [], note };
+}
+
+// Per muscle: when last trained, recent weekly average, and plain flags.
+export function muscleStatus(sessions, exercises, today, { indirect = false } = {}) {
+  const wk0 = weekStart(today);
+  const weeks = [1, 2, 3, 4].map((i) => addDays(wk0, -7 * i));
+  const hist = weeks.map((w) => weeklyVolume(sessions, exercises, w, { indirect }));
+  const now = weeklyVolume(sessions, exercises, wk0, { indirect });
+  return MUSCLES.map((m) => {
+    const last = lastTrained(sessions, exercises, m, today);
+    const days = last ? daysBetween(last, today) : null;
+    const avg = Math.round((hist.reduce((a, h) => a + h[m], 0) / 4) * 10) / 10;
+    const flags = [];
+    if (days === null) flags.push('never logged');
+    else if (days <= 1) flags.push('trained within the last day, still recovering');
+    else if (days >= 10) flags.push(`not trained for ${days} days`);
+    if (avg === 0 && days !== null && days < 28) flags.push('no sets in the previous 4 full weeks');
+    return { muscle: m, lastDate: last, daysSince: days, thisWeekSets: Math.round(now[m] * 10) / 10, avgWeeklySets4w: avg, flags };
+  });
+}
+
+export function coachFacts({ sessions, exercises, meals, weights, profile, today, indirect = false }) {
+  const done = sessions.filter((s) => s.done && s.date <= today);
+  const byId = new Map(exercises.map((e) => [e.id, e]));
+  const recent = [...done].sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 4).map((s) => ({
+    date: s.date,
+    exercises: s.entries.map((en) => ({ name: byId.get(en.exId)?.name || 'unknown', muscle: byId.get(en.exId)?.primary || '?', workingSets: en.sets.filter(isWorking).length, topSet: en.sets.filter(isWorking).reduce((b, x) => (!b || Number(x.w) * Number(x.r) > Number(b.w) * Number(b.r) ? x : b), null) })),
+  }));
+  const lifts = [];
+  for (const ex of exercises) { const b = bestE1rm(done, ex.id); if (b) lifts.push({ name: ex.name, muscle: ex.primary, bestE1rm: Math.round(b) }); }
+  const t = (() => { try { return targets(profile); } catch (e) { return null; } })();
+  const week = totals(done, meals, weights, exercises, 'week', today);
+  return {
+    today, daysTrainedThisWeek: week.days,
+    profile: { goal: profile.goal, sex: profile.sex, age: profile.age || null, heightCm: profile.cm || null, weightKg: profile.kg || null, diet: profile.diet },
+    muscles: muscleStatus(done, exercises, today, { indirect }),
+    recentSessions: recent,
+    topLifts: lifts.sort((a, b) => b.bestE1rm - a.bestE1rm).slice(0, 8),
+    foodThisWeek: week.food, targets: t, weightTrend: week.weight,
+    note: 'working sets only, warm-ups excluded; averages are over the 4 full weeks before this one',
+  };
+}
