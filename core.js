@@ -464,3 +464,75 @@ export function sanitize(d) {
 
   return { ...d, sessions, meals, weights, foods, exercises, templates, dropped };
 }
+
+// ---------- totals for a day, week, month, year or all time ----------
+export const PERIODS = ['day', 'week', 'month', 'year', 'all'];
+
+// Inclusive date range [start, end] for the period containing `anchor` (YYYY-MM-DD).
+export function periodRange(period, anchor, firstDay = null, lastDay = null) {
+  const [y, m] = anchor.split('-').map(Number);
+  const pad = (n) => String(n).padStart(2, '0');
+  if (period === 'day') return [anchor, anchor];
+  if (period === 'week') { const s = weekStart(anchor); return [s, addDays(s, 6)]; }
+  if (period === 'month') return [`${y}-${pad(m)}-01`, `${y}-${pad(m)}-${pad(new Date(Date.UTC(y, m, 0)).getUTCDate())}`];
+  if (period === 'year') return [`${y}-01-01`, `${y}-12-31`];
+  return [firstDay || anchor, lastDay || anchor];
+}
+
+// Move the anchor one period back (-1) or forward (+1).
+export function shiftAnchor(period, anchor, dir) {
+  const [y, m, d] = anchor.split('-').map(Number);
+  const pad = (n) => String(n).padStart(2, '0');
+  if (period === 'day') return addDays(anchor, dir);
+  if (period === 'week') return addDays(anchor, 7 * dir);
+  if (period === 'month') { const t = new Date(Date.UTC(y, m - 1 + dir, 1)); return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-01`; }
+  if (period === 'year') return `${y + dir}-${pad(m)}-${pad(Math.min(d, 28))}`;
+  return anchor;
+}
+
+export function totals(sessions, meals, weights, exercises, period, anchor) {
+  const all = [...sessions.map((s) => s.date), ...meals.map((x) => x.date), ...weights.map((w) => w.date)].sort();
+  const [start, end] = periodRange(period, anchor, all[0], all.at(-1));
+  const inR = (d) => d >= start && d <= end;
+  const byId = new Map(exercises.map((e) => [e.id, e]));
+  const t = { period, start, end, days: 0, sessions: 0, exercises: 0, sets: 0, reps: 0, volume: 0, topLift: null, byMuscle: {}, byExercise: {}, breakdown: [],
+    food: { days: 0, kcal: 0, p: 0, c: 0, f: 0, avgKcal: 0, avgP: 0 }, weight: { first: null, last: null, delta: null, n: 0 } };
+  const dayKeys = new Set(); const perDay = new Map(); const perMonth = new Map();
+  for (const s of sessions) {
+    if (!inR(s.date)) continue;
+    t.sessions++; dayKeys.add(s.date);
+    for (const en of s.entries) {
+      const work = en.sets.filter(isWorking);
+      if (!work.length) continue;
+      t.exercises++;
+      const name = byId.get(en.exId)?.name ?? 'Deleted exercise';
+      const row = t.byExercise[en.exId] || (t.byExercise[en.exId] = { id: en.exId, name, sets: 0, reps: 0, volume: 0, best: 0 });
+      for (const st of work) {
+        const w = Number(st.w) || 0, r = Number(st.r), vol = w * r, e = e1rm(st.w, st.r);
+        t.sets++; t.reps += r; t.volume += vol;
+        row.sets++; row.reps += r; row.volume += vol; row.best = Math.max(row.best, e);
+        if (!t.topLift || e > t.topLift.e1rm) t.topLift = { name, w, r, e1rm: e };
+        const mu = byId.get(en.exId)?.primary; if (mu) t.byMuscle[mu] = (t.byMuscle[mu] || 0) + 1;
+        const d = perDay.get(s.date) || { key: s.date, sets: 0, volume: 0 }; d.sets++; d.volume += vol; perDay.set(s.date, d);
+        const mk = s.date.slice(0, 7), mo = perMonth.get(mk) || { key: mk, sets: 0, volume: 0 }; mo.sets++; mo.volume += vol; perMonth.set(mk, mo);
+      }
+    }
+  }
+  t.days = dayKeys.size;
+  t.volume = Math.round(t.volume);
+  const foodDays = new Set();
+  for (const m of meals) if (inR(m.date)) { foodDays.add(m.date); t.food.kcal += +m.kcal || 0; t.food.p += +m.p || 0; t.food.c += +m.c || 0; t.food.f += +m.f || 0; }
+  t.food.days = foodDays.size;
+  if (foodDays.size) { t.food.avgKcal = Math.round(t.food.kcal / foodDays.size); t.food.avgP = Math.round(t.food.p / foodDays.size); }
+  for (const k of ['kcal', 'p', 'c', 'f']) t.food[k] = Math.round(t.food[k]);
+  const ws = weights.filter((w) => inR(w.date)).sort((a, b) => (a.date < b.date ? -1 : 1));
+  t.weight.n = ws.length;
+  if (ws.length) { t.weight.first = +ws[0].kg; t.weight.last = +ws.at(-1).kg; t.weight.delta = ws.length > 1 ? Math.round((t.weight.last - t.weight.first) * 10) / 10 : null; }
+  if (period === 'year' || period === 'all') t.breakdown = [...perMonth.values()].sort((a, b) => (a.key < b.key ? -1 : 1));
+  else if (period === 'day') t.breakdown = Object.values(t.byExercise).sort((a, b) => b.volume - a.volume).map((x) => ({ key: x.name, sets: x.sets, volume: Math.round(x.volume) }));
+  else { // week or month: every calendar day, so rest days show as gaps
+    const n = daysBetween(start, end) + 1;
+    for (let i = 0; i < n; i++) { const k = addDays(start, i), d = perDay.get(k); t.breakdown.push({ key: k, sets: d?.sets || 0, volume: Math.round(d?.volume || 0) }); }
+  }
+  return t;
+}

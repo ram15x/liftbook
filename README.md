@@ -83,3 +83,17 @@ Not covered: real phones, real keyboards, real camera. Those need a person.
 - Logger: +/− buttons (2.5 kg or 5 lb, and 1 rep) adjust the set you last tapped, so you rarely need the keyboard. Values are checked when you save.
 - History: cards are named by the muscles trained and use readable dates.
 - Map: the time scope and the front/back flip share one row, so the body is higher on the screen.
+
+## Desktop layout (screens 1000px and wider)
+
+- Sidebar navigation replaces the bottom tabs. Train, Food, Progress and Plan use two columns; History and Volume use a card grid; the body map keeps the figure on the left with the muscle list and detail on the right.
+- Keyboard: `1`-`5` switch sections, `L` opens the exercise picker, `Esc` closes a sheet. In the logger, `Enter` moves between fields (and adds a set after the last), `Ctrl/Cmd+Enter` saves.
+- Phone layout is unchanged below 1000px. `node tests/hunt.mjs` checks both.
+
+## v5: inline logging and totals
+- **Train > Workout** logs directly: tap "+ Add exercise", type weight and reps per set, tick ✓ to save. Only ticked sets are stored; unticked drafts disappear on reload. Rows are pre-filled from your last session of that exercise.
+- Ticking a set starts the rest timer (Settings > Auto rest, default 90 s) and flags a new estimated-1RM best.
+- **Progress > Totals** gives sessions, training days, working sets, reps, volume, best e1RM, food and body-weight summaries for a day, week, month, year or all time, with prev/next navigation.
+- The **Plan tab is gone**: the weekly split lives under Train > Program, calorie and protein targets under Food > Targets.
+- History is paginated (40 workouts at a time).
+- Keyboard (desktop): 1–4 switch tabs, L opens the exercise picker, Enter moves between inline fields and ticks the row.

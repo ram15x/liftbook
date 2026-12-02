@@ -14,7 +14,7 @@ async function open(w = 390, tz) {
   const ctx = browser.defaultBrowserContext();
   const page = await ctx.newPage();
   if (tz) await page.emulateTimezone(tz);
-  await page.setViewport({ width: w, height: 844, deviceScaleFactor: 1, isMobile: true, hasTouch: true });
+  await page.setViewport({ width: w, height: w < 800 ? 844 : 900, deviceScaleFactor: 1, isMobile: w < 800, hasTouch: w < 800 });
   page.errs = [];
   page.on('pageerror', (e) => page.errs.push(e.message));
   page.on('console', (m) => m.type() === 'error' && !/Failed to load resource/.test(m.text()) && page.errs.push(m.text()));
@@ -23,9 +23,9 @@ async function open(w = 390, tz) {
   return page;
 }
 const click = (p, sel) => p.$eval(sel, (el) => (el.click ? el.click() : el.dispatchEvent(new MouseEvent('click', { bubbles: true }))));
-const wipe = async (p) => { await p.evaluate(async () => { localStorage.clear(); await new Promise((r) => { const q = indexedDB.deleteDatabase('liftbook'); q.onsuccess = q.onerror = q.onblocked = r; }); }); await p.reload({ waitUntil: 'networkidle0' }); };
+const wipe = async (p) => { await p.evaluate(async () => { localStorage.clear(); await new Promise((r) => { const q = indexedDB.deleteDatabase('liftbook'); q.onsuccess = q.onerror = q.onblocked = r; }); }); await p.reload({ waitUntil: 'networkidle0' }); await p.waitForFunction(() => window.__liftbook, { timeout: 10000 }); };
 const walk = async (p) => {
-  for (const [t, subs] of [['train', ['log', 'history']], ['food', []], ['progress', ['map', 'volume', 'strength', 'weight']], ['plan', ['split', 'diet']], ['more', []]]) {
+  for (const [t, subs] of [['train', ['log', 'history', 'program']], ['food', ['today', 'targets']], ['progress', ['totals', 'map', 'volume', 'strength', 'weight']], ['more', []]]) {
     await click(p, `[data-tab="${t}"]`);
     for (const s of subs) await click(p, `[data-act="sub"][data-v="${s}"]`);
   }
@@ -85,7 +85,7 @@ const importFile = async (p, obj, name) => { const f = `/tmp/lbt/${name}.json`; 
   await p.waitForFunction(() => window.__liftbook.state.sessions.length > 1000, { timeout: 20000 });
   check('scale: import 2000 sessions + 3000 meals', true, `${Date.now() - t0}ms`);
   const times = {};
-  for (const [t, subs] of [['train', ['log', 'history']], ['food', []], ['progress', ['map', 'volume', 'strength', 'weight']]]) {
+  for (const [t, subs] of [['train', ['log', 'history', 'program']], ['food', ['today', 'targets']], ['progress', ['totals', 'map', 'volume', 'strength', 'weight']]]) {
     await click(p, `[data-tab="${t}"]`);
     for (const s of subs.length ? subs : [null]) { const a = Date.now(); if (s) await click(p, `[data-act="sub"][data-v="${s}"]`); times[s || t] = Date.now() - a; }
   }
@@ -148,7 +148,7 @@ for (const tz of ['America/Los_Angeles', 'Pacific/Kiritimati', 'Asia/Calcutta'])
 {
   const p = await open(320); await wipe(p);
   const bad = [];
-  for (const [t, subs] of [['train', ['log', 'history']], ['food', []], ['progress', ['map', 'volume', 'strength', 'weight']], ['plan', ['split', 'diet']], ['more', []]]) {
+  for (const [t, subs] of [['train', ['log', 'history', 'program']], ['food', ['today', 'targets']], ['progress', ['totals', 'map', 'volume', 'strength', 'weight']], ['more', []]]) {
     await click(p, `[data-tab="${t}"]`);
     for (const s of subs.length ? subs : [null]) { if (s) await click(p, `[data-act="sub"][data-v="${s}"]`); const o = await overflow(p); if (o > 0) bad.push(`${t}/${s}:+${o}px`); }
   }
@@ -226,11 +226,11 @@ for (const tz of ['America/Los_Angeles', 'Pacific/Kiritimati', 'Asia/Calcutta'])
   const p = await open(); await wipe(p);
   await p.evaluate(() => { const S = window.__liftbook.state; const id = S.exercises.find((e) => e.id === 'bench')?.id || S.exercises[0].id; window.__exId = id;
     const d = new Date(); const pad = (n) => String(n).padStart(2, '0'); const ds = (o) => { const x = new Date(d - o * 86400000); return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`; };
-    for (const o of [0, 3, 6]) S.sessions.push({ id: 'u' + o, date: ds(o), gymId: S.gymId, name: 'Workout', done: true, entries: [{ id: 'ue' + o, exId: id, sets: [{ w: '60', r: '8', warm: false }] }] });
+    for (const o of [1, 3, 6]) S.sessions.push({ id: 'u' + o, date: ds(o), gymId: S.gymId, name: 'Workout', done: true, entries: [{ id: 'ue' + o, exId: id, sets: [{ w: '60', r: '8', warm: false }] }] });
     window.__liftbook.save(); });
   await p.evaluate(() => window.__liftbook.flush()); await p.reload({ waitUntil: 'networkidle0' });
   const html = await p.evaluate(() => document.querySelector('#view, main, body').innerText);
-  check('train: week strip shows training days', /training day/.test(html), html.slice(0, 80).replace(/\n/g, ' '));
+  check('train: week strip shows week totals', /Week: \d+ day/.test(html), html.slice(0, 80).replace(/\n/g, ' '));
   const usual = await p.$$eval('.qk .chip', (c) => c.length);
   check('train: "your usual" quick picks appear', usual >= 1, `chips=${usual}`);
   // stepper
@@ -251,6 +251,106 @@ for (const tz of ['America/Los_Angeles', 'Pacific/Kiritimati', 'Asia/Calcutta'])
   check('history: card title names muscles, not just "Workout"', title !== 'Workout' && title.length > 0, title);
   const stepErr = p.errs.length === 0; check('v4 UX: no page errors', stepErr, p.errs.join(' | '));
   await p.close();
+}
+
+// ---------- 11. desktop layout + keyboard ----------
+{
+  const widths = [1000, 1280, 1440, 1920];
+  const ctx = browser.defaultBrowserContext();
+  const p = await ctx.newPage(); p.errs = [];
+  p.on('pageerror', (e) => p.errs.push(e.message)); p.on('dialog', (d) => d.accept());
+  await p.setViewport({ width: 1440, height: 900 });
+  await p.goto(url, { waitUntil: 'networkidle0' }); await wipe(p);
+  await p.evaluate(async () => { const S = window.__liftbook.state; const ids = S.exercises.slice(0, 6).map((e) => e.id); const pad = (n) => String(n).padStart(2, '0');
+    for (let i = 0; i < 12; i++) { const x = new Date(Date.now() - i * 3 * 86400000); S.sessions.push({ id: 'd' + i, date: `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`, gymId: S.gymId, name: 'Workout', done: true, entries: ids.slice(i % 3, i % 3 + 3).map((id, k) => ({ id: 'de' + i + k, exId: id, sets: [{ w: String(50 + i), r: '8', warm: false }, { w: String(50 + i), r: '9', warm: false }] })) }); }
+    S.meals.push({ id: 'dm', date: S.sessions[0].date, meal: 'Lunch', name: 'Rice', grams: 150, kcal: 200, p: 4, c: 44, f: 0.5, src: 'manual' });
+    window.__liftbook.save(); await window.__liftbook.flush(); });
+  await p.reload({ waitUntil: 'networkidle0' });
+  const bad = [];
+  for (const w of widths) {
+    await p.setViewport({ width: w, height: 900 });
+    for (const [t, subs] of [['train', ['log', 'history', 'program']], ['food', ['today', 'targets']], ['progress', ['totals', 'map', 'volume', 'strength', 'weight']], ['more', []]]) {
+      await click(p, `[data-tab="${t}"]`);
+      for (const s of subs.length ? subs : [null]) { if (s) await click(p, `[data-act="sub"][data-v="${s}"]`); const o = await overflow(p); if (o > 0) bad.push(`${w}:${t}/${s}:+${o}`); }
+    }
+  }
+  check('desktop: no horizontal overflow at 1000/1280/1440/1920 on any screen', bad.length === 0, bad.join(', '));
+  await p.setViewport({ width: 1440, height: 900 });
+  const nav = await p.$eval('#tabs', (e) => { const r = e.getBoundingClientRect(); return { x: r.x, w: r.width, h: r.height }; });
+  check('desktop: tabs become a left sidebar', nav.x === 0 && nav.w < 300 && nav.h >= 800, JSON.stringify(nav));
+  await click(p, '[data-tab="train"]'); await click(p, '[data-act="sub"][data-v="log"]');
+  const two = await p.$eval('.cols', (e) => getComputedStyle(e).gridTemplateColumns.split(' ').length);
+  check('desktop: Train uses two columns', two === 2, `cols=${two}`);
+  const key = async (k) => { await p.keyboard.press(k); await sleep(80); };
+  await p.evaluate(() => document.activeElement?.blur());
+  await key('3'); const t3 = await p.$eval('#top h1', (e) => e.textContent);
+  await key('2'); const t2 = await p.$eval('#top h1', (e) => e.textContent);
+  await key('1');
+  check('desktop: keys 1-4 switch sections', t3 === 'Progress' && t2 === 'Food', `${t3},${t2}`);
+  await key('l'); const picker = await p.$('#q');
+  check('desktop: L opens the exercise picker', picker !== null);
+  await key('Escape'); const closed = await p.$eval('#overlay', (e) => e.hidden);
+  check('desktop: Esc closes the sheet', closed === true);
+  // keyboard logging: open logger, type weight, Enter, reps, Enter (adds a set), then Ctrl+Enter saves
+  await p.evaluate(() => window.__liftbook.openLogger(window.__liftbook.state.exercises[20].id)); await sleep(100);
+  await p.focus('#overlay [data-df="w"]'); await p.keyboard.type('80'); await key('Enter'); await p.keyboard.type('5'); await key('Enter');
+  const nSets = await p.$$eval('#overlay [data-df="w"]', (e) => e.length);
+  await p.keyboard.type('82.5'); await key('Enter'); await p.keyboard.type('4');
+  await p.keyboard.down('Control'); await p.keyboard.press('Enter'); await p.keyboard.up('Control'); await sleep(200);
+  const saved = await p.evaluate(() => { const ex = window.__liftbook.state.exercises[20].id; return window.__liftbook.state.sessions.flatMap((s) => s.entries).filter((e) => e.exId === ex).flatMap((e) => e.sets.map((s) => s.w + 'x' + s.r)); });
+  check('desktop: keyboard-only logging (Enter moves/adds, Ctrl+Enter saves)', nSets === 2 && saved.join() === '80x5,82.5x4', `sets=${nSets} saved=${saved}`);
+  // map: body on the left, list and detail card on the right (a mis-nested column once hid this)
+  await click(p, '[data-tab="progress"]'); await click(p, '[data-act="sub"][data-v="map"]');
+  await click(p, '.mchip[data-m="Chest"]'); await sleep(900);
+  const mapCols = await p.evaluate(() => { const cols = [...document.querySelectorAll('.cols.map > .col')]; const r = cols.map((c) => c.getBoundingClientRect()); return { n: cols.length, chipsInRight: !!cols[1]?.querySelector('.mchips'), cardInRight: !!cols[1]?.querySelector('.mcard'), bodyInLeft: !!cols[0]?.querySelector('#body'), sideBySide: r.length === 2 && r[1].x > r[0].right - 1 }; });
+  check('desktop: map has body left, muscle list + detail card right', mapCols.n === 2 && mapCols.chipsInRight && mapCols.cardInRight && mapCols.bodyInLeft && mapCols.sideBySide, JSON.stringify(mapCols));
+  check('desktop: no page errors', p.errs.length === 0, p.errs.join(' | '));
+  await p.close();
+}
+
+// ---------- 12. v5: inline logging by keyboard, persistence, totals screen ----------
+{
+  const p = await open(1440); await wipe(p);
+  const ex = await p.evaluate(() => window.__liftbook.state.exercises.find((e) => e.id === 'bench').id);
+  await click(p, '[data-act="pick"]'); await p.$eval('#q', (e) => { e.value = 'Bench Press (Barbell)'; e.dispatchEvent(new Event('input', { bubbles: true })); });
+  await click(p, '#plist [data-act="choose"][data-id="bench"]'); await sleep(100);
+  // type 80 x 5, Enter (to reps), Enter (tick + new row), 80 x 4, Enter, Enter
+  await p.focus('[data-cf="w"][data-ex="bench"][data-k="d"]'); await p.keyboard.type('80'); await p.keyboard.press('Enter'); await p.keyboard.type('5'); await p.keyboard.press('Enter'); await sleep(120);
+  const nextW = await p.$eval(':focus', (e) => e.dataset.cf + ':' + e.value).catch(() => 'none');
+  await p.keyboard.type('82.5'); await p.keyboard.press('Enter'); await p.keyboard.type('4'); await p.keyboard.press('Enter'); await sleep(150);
+  let saved = await p.evaluate(() => window.__liftbook.state.sessions.flatMap((s) => s.entries).flatMap((e) => e.sets.map((x) => x.w + 'x' + x.r)));
+  check('inline: keyboard Enter ticks sets and opens a prefilled next row', saved.join() === '80x5,82.5x4' && /^w:/.test(nextW), `saved=${saved} focus=${nextW}`);
+  // ticked sets persist across reload; unticked draft rows do not
+  await p.evaluate(() => window.__liftbook.flush()); await p.reload({ waitUntil: 'networkidle0' });
+  const after = await p.evaluate(() => ({ sets: window.__liftbook.state.sessions.flatMap((s) => s.entries).reduce((a, e) => a + e.sets.length, 0), rows: document.querySelectorAll('[data-card="bench"] .srow').length, done: document.querySelectorAll('[data-card="bench"] .srow.done').length }));
+  check('inline: ticked sets survive reload and show as done', after.sets === 2 && after.done === 2, JSON.stringify(after));
+  // the session is created by the first tick only (no empty sessions from just adding a card)
+  await wipe(p);
+  await click(p, '[data-act="pick"]'); await click(p, '#plist [data-act="choose"]'); await sleep(100);
+  check('inline: adding a card alone creates no session', (await p.evaluate(() => window.__liftbook.state.sessions.length)) === 0);
+  await p.close();
+
+  // totals screen: seed 2 days in different weeks and months
+  const q = await open(390); await wipe(q);
+  await q.evaluate(async () => { const S = window.__liftbook.state; const now = new Date(); const pad = (n) => String(n).padStart(2, '0'); const ds = (o) => { const x = new Date(now - o * 86400000); return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`; };
+    S.sessions.push({ id: 't1', date: ds(0), gymId: S.gymId, name: 'W', done: true, entries: [{ id: 'te1', exId: 'bench', sets: [{ w: '60', r: '10', warm: false }, { w: '60', r: '10', warm: false }] }] });
+    S.sessions.push({ id: 't2', date: ds(40), gymId: S.gymId, name: 'W', done: true, entries: [{ id: 'te2', exId: 'row', sets: [{ w: '50', r: '10', warm: false }] }] });
+    S.meals.push({ id: 'tm', date: ds(0), meal: 'Lunch', name: 'x', grams: 100, kcal: 500, p: 30, c: 50, f: 10, src: 'manual' });
+    window.__liftbook.save(); await window.__liftbook.flush(); });
+  await q.reload({ waitUntil: 'networkidle0' });
+  await click(q, '[data-tab="progress"]');
+  const tile = async () => q.$$eval('.stat b', (b) => b.map((x) => x.textContent));
+  await click(q, '[data-act="totp"][data-v="day"]'); const d = await tile();
+  check('totals: day shows 2 sets and 1200 volume', d.includes('2') && d.includes('1,200'), d.join('|'));
+  await click(q, '[data-act="totp"][data-v="all"]'); const al = await tile();
+  check('totals: all-time includes the older workout (3 sets, 1,700)', al.includes('3') && al.includes('1,700'), al.join('|'));
+  await click(q, '[data-act="totp"][data-v="week"]'); await click(q, '[data-act="totd"][data-d="-1"]');
+  const prev = await q.evaluate(() => document.querySelector('#view').innerText);
+  check('totals: previous week is empty, not an error', /Nothing in this week/.test(prev), prev.slice(0, 120).replace(/\n/g, ' '));
+  await click(q, '[data-act="totnow"]'); await click(q, '[data-act="totp"][data-v="year"]');
+  check('totals: year view draws month bars', (await q.$$eval('.vb', (e) => e.length)) >= 1);
+  check('totals: no page errors', q.errs.length === 0, q.errs.join(' | '));
+  await q.close();
 }
 
 await browser.close();

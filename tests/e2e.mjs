@@ -85,46 +85,71 @@ await click('[data-act="closeov"]');
 await setVal('[data-act="gymsel"]', 'g1'); // back to the fully equipped gym
 assert.equal((await state()).gymId, 'g1');
 
-// ================= SPLIT + TODAY'S QUEUE =================
-await tab('plan');
+// ================= SPLIT (now under Train > Program) + START TODAY'S PLAN =================
+await tab('train'); await sub('train', 'program');
 await click('[data-act="preset"][data-i="0"]');
 s = await state();
 assert.equal(s.templates.length, 3);
 assert.equal(s.schedule.filter(Boolean).length, 6);
-await tab('train');
+await sub('train', 'log');
 const dow = await page.evaluate(() => (new Date().getDay() + 6) % 7);
 const todayTpl = s.templates.find((t) => t.id === s.schedule[dow]);
-if (todayTpl) assert.equal(await page.$$eval('[data-act="logex"]', (r) => r.length), todayTpl.ex.length, "today's plan lists the template exercises");
+if (todayTpl) {
+  await click('[data-act="starttpl"]');
+  assert.equal(await page.$$eval('.card.ex', (r) => r.length), todayTpl.ex.length, "Start today's plan adds one card per template exercise");
+  assert.equal((await state()).sessions.length, 0, 'cards alone save nothing until a set is ticked');
+  for (const id of todayTpl.ex) await click(`[data-act="cremove"][data-ex="${id}"]`);
+  assert.equal(await page.$$eval('.card.ex', (r) => r.length), 0);
+}
 
-// ================= LOG ONE EXERCISE AT A TIME =================
+// ================= LOG: inline cards, tick each set =================
 const pickEx = async (query, id) => { await click('[data-act="pick"]'); await setVal('#q', query); await click(`#plist [data-act="choose"][data-id="${id}"]`); };
-const fill = async (si, w, r) => { await setVal(`[data-df="w"][data-si="${si}"]`, w); await setVal(`[data-df="r"][data-si="${si}"]`, r); };
+const draft = (ex, i, f) => `[data-cf="${f}"][data-ex="${ex}"][data-k="d"][data-i="${i}"]`;
+const tickD = (ex, i = 0) => click(`[data-act="ctick"][data-ex="${ex}"][data-k="d"][data-i="${i}"]`);
 await pickEx('Bench Press (Barbell)', 'bench');
-assert.equal(await page.$$eval('[data-df="w"]', (r) => r.length), 1, 'no history: one empty set');
-await fill(0, 20, 10); await click('[data-act="dwarm"][data-si="0"]');
-await click('[data-act="dadd"]'); await fill(1, '60,5', 8);   // comma decimal
-await click('[data-act="dadd"]'); await click('[data-act="dadd"]'); // each copies the previous set
-await shot('21-logger');
-await click('[data-act="dsave"]');
+assert.equal(await page.$$eval('[data-card="bench"] .srow', (r) => r.length), 1, 'no history: one empty row');
+await setVal(draft('bench', 0, 'w'), 20); await setVal(draft('bench', 0, 'r'), 10);
+await click('[data-act="cwarm"][data-ex="bench"][data-k="d"][data-i="0"]');
+assert.equal((await state()).sessions.length, 0, 'typing alone saves nothing');
+await tickD('bench');
 s = await state();
 assert.equal(s.sessions.length, 1);
+assert.deepEqual([s.sessions[0].done, s.sessions[0].gymId, s.sessions[0].entries.length, s.sessions[0].entries[0].sets.length], [true, 'g1', 1, 1]);
+assert.equal(s.sessions[0].entries[0].sets[0].warm, true);
+await click('[data-act="cadd"][data-ex="bench"]');                  // copies the previous set
+assert.equal(await page.$eval(draft('bench', 0, 'w'), (e) => e.value), '20');
+await setVal(draft('bench', 0, 'w'), '60,5'); await setVal(draft('bench', 0, 'r'), 8); await tickD('bench');
+await click('[data-act="cadd"][data-ex="bench"]'); await tickD('bench');
+await click('[data-act="cadd"][data-ex="bench"]'); await tickD('bench');
+s = await state();
 const day = s.sessions[0];
-assert.deepEqual([day.done, day.gymId, day.entries.length, day.entries[0].sets.length], [true, 'g1', 1, 4]);
-assert.equal(day.entries[0].sets[0].warm, true);
+assert.equal(day.entries[0].sets.length, 4);
 assert.equal(day.entries[0].sets[1].w, '60.5', 'comma decimal normalised');
 assert.equal(day.entries[0].sets[3].r, '8', 'add-set copies previous reps');
-// empty save is refused
-await pickEx('Pull-up', 'pullup'); await click('[data-act="dsave"]');
-assert.match(await toast(), /Add reps/);
-await click('[data-act="dcancel"]');
+await shot('21-logger');
+// invalid / empty tick is refused and saves nothing
+await pickEx('Pull-up', 'pullup'); await tickD('pullup');
+assert.match(await toast(), /Reps/);
+assert.equal((await state()).sessions[0].entries.length, 1);
+await setVal(draft('pullup', 0, 'r'), 1e9); await setVal(draft('pullup', 0, 'w'), 5); await tickD('pullup');
+assert.match(await toast(), /Reps: 1 to 100/);
+await click('[data-act="cremove"][data-ex="pullup"]');
+assert.equal(await page.$('[data-card="pullup"]'), null, 'unsaved card removed without a prompt');
 // second exercise lands in the SAME day
 await pickEx('Shoulder Press (Dumbbell)', 'dbohp');
-await fill(0, 40, 10); await click('[data-act="dadd"]');
-await click('[data-act="dsave"]');
+await setVal(draft('dbohp', 0, 'w'), 40); await setVal(draft('dbohp', 0, 'r'), 10); await tickD('dbohp');
+await click('[data-act="cadd"][data-ex="dbohp"]'); await tickD('dbohp');
 s = await state();
 assert.equal(s.sessions.length, 1, 'same day and gym -> one session');
 assert.equal(s.sessions[0].entries.length, 2);
 await shot('22-train-today');
+// untick returns the set to a draft; ticking again restores it
+await click('[data-act="ctick"][data-ex="dbohp"][data-k="s"][data-i="1"]');
+s = await state();
+assert.equal(s.sessions[0].entries[1].sets.length, 1);
+assert.equal(await page.$eval(draft('dbohp', 0, 'r'), (e) => e.value), '10');
+await tickD('dbohp');
+assert.equal((await state()).sessions[0].entries[1].sets.length, 2);
 
 // prefill from last time + e1RM best notice (barbell row last week: 50 x 8 x 3)
 await page.evaluate(() => {
@@ -132,27 +157,35 @@ await page.evaluate(() => {
   st.sessions.push({ id: 'prev1', date: '2026-11-20', name: 'Pull', gymId: 'g1', startedAt: 1, done: true, entries: [{ exId: 'row', sets: [50, 50, 50].map((w) => ({ w: String(w), r: '8', warm: false })) }] });
 });
 await pickEx('Barbell Row', 'row');
-assert.equal(await page.$$eval('[data-df="w"]', (r) => r.map((x) => x.value).join(',')), '50,50,50', 'prefilled from last time');
-assert.match(await text('.sheet'), /Pre-filled from last time/);
-await setVal('[data-df="w"][data-si="0"]', 60);
-await click('[data-act="dsave"]');
+assert.equal(await page.$$eval('[data-card="row"] [data-cf="w"]', (r) => r.map((x) => x.value).join(',')), '50,50,50', 'prefilled from last time');
+assert.match(await text('[data-card="row"]'), /Last 50×8/);
+await setVal(draft('row', 0, 'w'), 60); await tickD('row');
 assert.match(await toast(), /New e1RM best/);
+await tickD('row'); await tickD('row');
 s = await state();
 assert.equal(s.sessions.length, 2);
 assert.equal(s.sessions.find((x) => x.date !== '2026-11-20').entries.length, 3);
+assert.equal(s.sessions.find((x) => x.date !== '2026-11-20').entries[2].sets.length, 3);
 
-// edit and delete
-await click('[data-act="entryedit"]'); // first entry = bench
-await setVal('[data-df="r"][data-si="3"]', 7); await click('[data-act="dsave"]');
+// edit a logged set in place (change event validates), reject a bad edit
+await setVal('[data-cf="r"][data-ex="bench"][data-k="s"][data-i="3"]', 7);
 s = await state();
 const today = s.sessions.find((x) => x.date !== '2026-11-20');
 assert.equal(today.entries[0].sets[3].r, '7');
+await setVal('[data-cf="r"][data-ex="bench"][data-k="s"][data-i="3"]', 'abc');
+assert.match(await toast(), /Reps/);
+assert.equal((await state()).sessions.find((x) => x.date !== '2026-11-20').entries[0].sets[3].r, '7', 'bad edit rejected');
+// History still edits an entry through the sheet
+await sub('train', 'history'); await click('[data-act="hist"]');
+await click('[data-act="entryedit"]');
+await setVal('[data-df="r"][data-si="3"]', 6); await click('[data-act="dsave"]');
+assert.equal((await state()).sessions.find((x) => x.date !== '2026-11-20').entries[0].sets[3].r, '6');
+await sub('train', 'log');
 await tab('progress'); await sub('progress', 'volume');
 let vol = await page.$$eval('.mrow', (rows) => Object.fromEntries(rows.map((r) => [r.querySelector('.nm').textContent, r.querySelector('.val b').textContent])));
 assert.equal(vol.Chest, '3'); assert.equal(vol.Shoulders, '2'); assert.equal(vol.Back, '3');
 await tab('train');
-await click(`[data-act="entryedit"][data-ei="2"]`); // the row entry
-await click('[data-act="entrydel"]');
+await click('[data-act="cremove"][data-ex="row"]');                 // confirm dialog is auto-accepted
 s = await state();
 assert.equal(s.sessions.find((x) => x.date !== '2026-11-20').entries.length, 2);
 
@@ -307,7 +340,7 @@ await waitToast(/rate limited/);
 forceStatus = null;
 
 // ================= DIET =================
-await tab('plan'); await sub('plan', 'diet');
+await tab('food'); await sub('food', 'targets');
 assert.equal(await page.$eval('[data-act="genplan"]', (b) => b.disabled), true, 'plan needs a profile first');
 await setVal('[data-prof="age"]', 25); await setVal('[data-prof="cm"]', 175); await setVal('[data-prof="kg"]', 70); await setVal('[data-prof="activity"]', 'moderate');
 assert.deepEqual((await page.$$eval('.targets b', (b) => b.map((x) => x.textContent))).slice(0, 2), ['2590', '126']);
@@ -371,7 +404,7 @@ await page.evaluate(() => {
   const mkS = (id, ago, entries) => ({ id, date: d(ago), name: 'T', gymId: 'g1', startedAt: ago, done: true, entries: entries.map(([exId, n]) => ({ exId, sets: Array.from({ length: n }, () => ({ w: '60', r: '8', warm: false })) })) });
   st.sessions.push(mkS('h1', 0, [['bench', 12], ['row', 3]]), mkS('h2', 10, [['bench', 6]]));
 });
-await tab('progress'); // Map is the default sub-tab
+await tab('progress'); await sub('progress', 'map');
 const lvOf = (m) => page.$eval(`g[data-m="${m}"]`, (g) => g.getAttribute('class').match(/lv(\d)/)[1]);
 const chip = (m) => page.$eval(`.mchip[data-m="${m}"] b`, (b) => b.textContent);
 assert.equal(await page.$$eval('#body g[data-m]', (g) => g.length), 7, 'front view has 7 touchable muscles');
@@ -433,7 +466,7 @@ await tab('train'); await tab('progress'); // leaving and returning keeps the se
 assert.ok(await page.$('#body'));
 
 // ================= LAYOUT: no sideways overflow anywhere =================
-for (const [t, subs] of [['train', ['log', 'history']], ['food', [null]], ['progress', ['map', 'volume', 'strength', 'weight']], ['plan', ['split', 'diet']], ['more', [null]]]) {
+for (const [t, subs] of [['train', ['log', 'history', 'program']], ['food', ['today', 'targets']], ['progress', ['totals', 'map', 'volume', 'strength', 'weight']], ['more', [null]]]) {
   await tab(t);
   for (const sb of subs) {
     if (sb) await sub(t, sb);
