@@ -119,3 +119,13 @@ Not covered: real phones, real keyboards, real camera. Those need a person.
 - **Fallbacks:** no WebGL, a failed load or a lost graphics context all drop back to the 2D body with a message. The choice (2D/3D) is remembered.
 - **Honest limits:** it is a stylised mannequin made of primitives, not an anatomical model. Muscle regions are "where a lifter would point", not exact. Tested with software WebGL in headless Chrome, not on a real phone GPU. A sculpted model would look much better; that needs a licensed mesh asset.
 - On touch screens the canvas leaves vertical swipes to the page (so you can scroll past it) and rotates on horizontal drags.
+
+## v9: accounts and cloud sync (Supabase)
+
+Optional. Without `config.js` filled in the app behaves exactly as before (local only).
+
+- Sign up with username + email + password; sign in with username or email. Data stays on the device first (IndexedDB) and syncs in the background; it works offline and uploads when back online.
+- Sync is per record, last writer wins, with tombstones for deletions. AI keys, the active gym and the active session never leave the device.
+- Row-level security: each user only reads and writes their own rows. Setup: see `supabase/README.md` and `supabase/schema.sql`.
+- Trade-off, stated plainly: sign-in by username needs a public RPC (`email_for_username`) that returns the email for a username, so anyone can look up a username's email. Fine for a small friends-only app; not for a public product.
+- Tests: `tests/sync.test.mjs` (pure merge rules) and `tests/sync-e2e.mjs` (fake Supabase server: sign-up, sign-in, two devices, offline, expired token, rate limit, account switch, password recovery, account deletion). These prove the client; the real project gets its own check.

@@ -297,3 +297,14 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 .b3bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
 .b3bar .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 @media (min-width: 1000px) { .b3host { height: min(74vh, 640px); } }
+
+/* account + sync */
+.acct .btns{display:flex;gap:8px;flex-wrap:wrap}
+.acct .row.sp{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.sdot{width:10px;height:10px;border-radius:50%;background:#6b7280;flex:none}
+.sdot.idle{background:#4ade80}.sdot.syncing{background:#facc15;animation:sp 1s ease-in-out infinite}
+.sdot.offline{background:#9ca3af}.sdot.error{background:#f87171}
+@keyframes sp{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.sdot.syncing{animation:none}}
+.btn.danger{border-color:#f87171;color:#f87171}
+#authform input,#recform input{width:100%;margin:4px 0 10px}

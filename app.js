@@ -5,6 +5,8 @@ import { SEED_EXERCISES, SEED_V, EQUIPMENT, PORTABLE, PRESETS } from './exercise
 import { quoteOfDay, randomQuote } from './quotes.js';
 import { PERSONAS, persona } from './coach.js';
 import { attach3D, get3D, webglSupported } from './body3d.js';
+import { Cloud, recoveryFromHash } from './sync.js';
+import * as Y from './sync-core.js';
 import { bodySvg, FULL_VIEWBOX, VIEW_MUSCLES } from './body.js';
 
 const KEY = 'liftbook.v1'; // legacy localStorage key (v1 data is migrated into IndexedDB)
@@ -75,10 +77,10 @@ function legacy() {
 }
 let S = blank();
 let db = null;
-const ui = { showAll: false, mapScope: 'week', mapView: 'front', sel: null, vb: null, tab: 'train', sub: { train: 'log', progress: 'totals', food: 'today' }, week: C.weekStart(today()), day: today(), rest: null, openHist: null, models: [], strEx: null, cards: [], drafts: {}, histN: 40, cardsDay: null, totP: 'week', totA: C.ymd(new Date()), pickMuscle: null, coach: { busy: '', plan: null, log: [], a: '', b: '', q: '' } };
+const ui = { showAll: false, mapScope: 'week', mapView: 'front', sel: null, vb: null, tab: 'train', sub: { train: 'log', progress: 'totals', food: 'today' }, week: C.weekStart(today()), day: today(), rest: null, openHist: null, models: [], strEx: null, cards: [], drafts: {}, histN: 40, cardsDay: null, totP: 'week', totA: C.ymd(new Date()), pickMuscle: null, stale: false, auth: null, recovery: null, seedH: null, syncWas: '', coach: { busy: '', plan: null, log: [], a: '', b: '', q: '' } };
 
 let saveT = null, dirty = false;
-function save() { dirty = true; clearTimeout(saveT); saveT = setTimeout(flush, 250); }
+function save() { dirty = true; clearTimeout(saveT); saveT = setTimeout(flush, 250); cloud?.schedule(); }
 async function flush() {
   if (!dirty) return;
   dirty = false;
@@ -776,11 +778,110 @@ function coachAddEx(id) {
 }
 
 
+
+// ---------- Account and cloud sync ----------
+let cloud = null;
+const WELCOME_KEY = 'liftbook.welcomed';
+const ago = (t) => { if (!t) return 'never'; const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 45 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`; };
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+function acctStatusLine() {
+  const st = cloud.status, n = st.pending;
+  if (st.state === 'syncing') return 'Syncing…';
+  if (st.state === 'offline') return `Offline. ${n ? plural(n, 'change') + ' waiting, uploads when you are back online.' : 'Everything is saved on this device.'}`;
+  if (st.state === 'error') return `Sync problem: ${st.error} ${n ? `(${plural(n, 'change')} waiting)` : ''}`;
+  return n ? `${plural(n, 'change')} waiting to upload` : `Synced ${ago(st.last)}`;
+}
+function acctHtml() {
+  if (!cloud?.configured) return '';
+  if (!cloud.signedIn) {
+    const expired = cloud.status.error;
+    return `<div class="card acct"><b>Back up and sync</b>
+      <div class="mute small" style="margin:4px 0 10px">${expired ? esc(expired) : 'Sign in to keep your training safe in the cloud and use it on more than one device. Works offline either way.'}</div>
+      <div class="btns"><button class="btn pri sm" data-act="authopen" data-v="in">Sign in</button><button class="btn sm" data-act="authopen" data-v="up">Create account</button></div></div>`;
+  }
+  const u = cloud.user, st = cloud.status;
+  return `<div class="card acct"><div class="row sp"><span><b>${esc(u.username || u.email)}</b><br><small class="mute">${esc(u.email)}</small></span><span class="sdot ${st.state}" title="${esc(st.state)}"></span></div>
+    <div class="small ${st.state === 'error' ? 'warnt' : 'mute'}" style="margin:8px 0" id="acctst" role="status">${esc(acctStatusLine())}</div>
+    <div class="btns"><button class="btn sm" data-act="syncnow" ${st.state === 'syncing' ? 'disabled' : ''}>Sync now</button><button class="btn sm" data-act="signout">Sign out</button></div>
+    <details style="margin-top:10px"><summary class="mute small">More account options</summary>
+      <div class="btns" style="margin-top:8px"><button class="btn sm" data-act="signoutwipe">Sign out and clear this device</button><button class="btn sm danger" data-act="delacct">Delete my account…</button></div>
+      <div class="mute small" style="margin-top:6px">Deleting removes your login and all cloud data for good. Data on this device stays until you clear it.</div></details></div>`;
+}
+function refreshAcct() { const el = $('#acct'); if (el) el.innerHTML = acctHtml(); }
+function softRender() { // re-render unless the person is typing in the page
+  const a = document.activeElement;
+  if (a && a.matches?.('input, textarea, select') && $('#view')?.contains(a)) { ui.stale = true; return; }
+  render();
+}
+function seedHashes() {
+  if (!ui.seedH) ui.seedH = new Map(SEED_EXERCISES.map((e) => [e.id, Y.hash({ ...e, secondary: [...e.secondary], needs: [...e.needs] })]));
+  return ui.seedH;
+}
+function setupCloud() {
+  cloud = new Cloud({
+    getState: () => S, seedHashes,
+    blankKv: () => { const b = blank(); return { settings: b.settings, profile: b.profile, gyms: b.gyms, schedule: b.schedule }; },
+    setState: (raw) => { const keep = S.ai; S = merge(raw); S.ai = keep; save(); softRender(); return S; },
+    resetLocal: async () => { S = blank(); ui.cards = []; ui.drafts = {}; dirty = true; await flush(); render(); },
+    confirmSwitch: async ({ pending }) => confirm(`This device holds another account's data${pending ? ` (${plural(pending, 'change')} never uploaded)` : ''}. Signing in replaces it with this account's data. The other account's cloud data is not touched. Continue?`),
+    onChange: (st) => { if (ui.tab === 'more') refreshAcct(); if (ui.syncWas === 'syncing' && st.state === 'idle') { render(); } ui.syncWas = st.state; },
+  });
+  if (cloud.signedIn) cloud.start();
+}
+function authSheet(mode = 'in', msg = '') {
+  ui.auth = { mode };
+  const up = mode === 'up', fg = mode === 'forgot';
+  openOverlay(`<div class="row sp"><b>${fg ? 'Reset password' : up ? 'Create account' : 'Sign in'}</b><button class="btn sm" data-act="closeov">Close</button></div>
+    ${fg || up ? '' : ''}<form id="authform" novalidate autocomplete="on">
+      ${fg ? `<label class="mute small" for="au_email">Email you signed up with</label><input id="au_email" type="email" autocomplete="email" inputmode="email">`
+        : up ? `<label class="mute small" for="au_user">Username (lowercase letters, numbers, _)</label><input id="au_user" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20">
+               <label class="mute small" for="au_email">Email</label><input id="au_email" type="email" autocomplete="email" inputmode="email">
+               <label class="mute small" for="au_pw">Password (8+ characters)</label><input id="au_pw" type="password" autocomplete="new-password">`
+        : `<label class="mute small" for="au_login">Username or email</label><input id="au_login" type="text" autocomplete="username" autocapitalize="none" spellcheck="false">
+               <label class="mute small" for="au_pw">Password</label><input id="au_pw" type="password" autocomplete="current-password">`}
+      <div id="autherr" class="small warnt" role="alert" style="min-height:20px;margin:6px 0">${esc(msg)}</div>
+      <button class="btn pri block" type="submit" id="authgo">${fg ? 'Send reset link' : up ? 'Create account' : 'Sign in'}</button>
+    </form>
+    <div class="row sp" style="margin-top:10px">${mode === 'in' ? `<button class="btn sm" data-act="authopen" data-v="up">New here? Create account</button><button class="btn sm" data-act="authopen" data-v="forgot">Forgot password</button>` : `<button class="btn sm" data-act="authopen" data-v="in">Back to sign in</button>`}</div>
+    <div class="mute small" style="margin-top:10px">Your training data lives on this device first and syncs when online. AI keys never leave this device.</div>`);
+  setTimeout(() => $('#au_login, #au_user, #au_email')?.focus(), 50);
+}
+async function authSubmit() {
+  const mode = ui.auth?.mode, err = (m) => { const e = $('#autherr'); if (e) e.textContent = m; }, btn = $('#authgo');
+  const v = (id) => ($(id)?.value || '');
+  btn.disabled = true; err('');
+  try {
+    if (mode === 'forgot') { await cloud.recover(v('#au_email')); err(''); $('#autherr').classList.remove('warnt'); err('If that email has an account, a reset link is on its way. Check spam too.'); btn.disabled = false; return; }
+    const r = mode === 'up' ? await cloud.signUp({ username: v('#au_user'), email: v('#au_email'), password: v('#au_pw') }) : await cloud.signIn({ login: v('#au_login'), password: v('#au_pw') });
+    if (r?.needsConfirm) { $('#autherr').classList.remove('warnt'); err(`Almost there: confirm the link we emailed to ${r.email}, then sign in.`); btn.disabled = false; return; }
+    if (r?.cancelled) { closeOverlay(); return; }
+    try { localStorage.setItem(WELCOME_KEY, '1'); } catch (e) { /* ignore */ }
+    closeOverlay(); toast(`Signed in as ${cloud.user.username || cloud.user.email}. Syncing…`); render();
+  } catch (e) { err(e.message); btn.disabled = false; }
+}
+function recoverySheet(session) {
+  ui.recovery = session;
+  openOverlay(`<b>Set a new password</b><form id="recform" novalidate><label class="mute small" for="rc_pw">New password (8+ characters)</label><input id="rc_pw" type="password" autocomplete="new-password"><div id="autherr" class="small warnt" role="alert" style="min-height:20px;margin:6px 0"></div><button class="btn pri block" type="submit">Save password and sign in</button></form>`);
+  setTimeout(() => $('#rc_pw')?.focus(), 50);
+}
+function welcomeSheet() {
+  openOverlay(`<b>Welcome to Liftbook</b><p class="mute" style="margin:6px 0 12px">Log workouts and food, see what you train, ask a coach. Your data stays on this device. Create a free account to back it up and use it on more than one device.</p>
+    <div class="btns"><button class="btn pri" data-act="authopen" data-v="up">Create account</button><button class="btn" data-act="authopen" data-v="in">Sign in</button><button class="btn" data-act="welcomeno">Not now</button></div>`);
+}
+document.addEventListener('submit', (e) => {
+  if (e.target.id === 'authform') { e.preventDefault(); authSubmit(); }
+  if (e.target.id === 'recform') {
+    e.preventDefault(); const pw = $('#rc_pw').value, err = (m) => { $('#autherr').textContent = m; };
+    cloud.setPassword(pw, ui.recovery).then(() => { ui.recovery = null; closeOverlay(); toast('Password updated. You are signed in.'); render(); }).catch((x) => err(x.message));
+  }
+});
+
 // ---------- More ----------
 function viewMore() {
   const s = S.settings, ai = S.ai, aiC = aiCfg();
   const vm = ui.models.filter((m) => m.vision), tm = ui.models;
   return `
+    <div id="acct">${acctHtml()}</div>
     <div class="card"><label class="mute small">Weight unit</label>
       <select data-act="unit">${opt('kg', s.unit, 'kg')}${opt('lb', s.unit, 'lb')}</select>
       <label class="mute small" style="display:block;margin-top:8px">Rest timer after each ticked set</label>
@@ -1150,6 +1251,18 @@ document.addEventListener('click', async (e) => {
       const r = await runAI('Estimating…', () => L.foodFromText({ ...aiArgs('text'), description: q }));
       if (r) showReview(r.items, 'text', r.dropped); break;
     }
+    // account
+    case 'authopen': authSheet(d.v); break;
+    case 'welcomeno': try { localStorage.setItem(WELCOME_KEY, '1'); } catch (e) { /* ignore */ } closeOverlay(); break;
+    case 'syncnow': cloud.syncNow({ reason: 'manual' }); break;
+    case 'signout': if (confirm('Sign out? Your data stays on this device and syncs again when you sign back in.')) { await cloud.signOut(); render(); toast('Signed out'); } break;
+    case 'signoutwipe': { const n = cloud.pendingNow(); if (confirm(`Sign out and remove all Liftbook data from this device?${n ? ` ${plural(n, 'change')} have not been uploaded and will be lost. Tap Sync now first.` : ' Your cloud copy is untouched.'}`)) { await cloud.signOut({ wipe: true }); render(); toast('Signed out and cleared this device'); } break; }
+    case 'delacct': {
+      const typed = prompt(`This permanently deletes your account and all your cloud data. It cannot be undone.\n\nType DELETE to confirm.`);
+      if (typed !== 'DELETE') { if (typed !== null) toast('Not deleted: you did not type DELETE'); break; }
+      try { await cloud.deleteAccount(); render(); toast('Account deleted. Your data on this device is unchanged.'); } catch (e) { toast(e.message); }
+      break;
+    }
     case 'cancelai': ui.abort?.abort(); closeOverlay(); break;
     case 'foodman': openManual(); break;
     case 'mangosave': {
@@ -1378,9 +1491,13 @@ async function init() {
   }
   try { myStamp = localStorage.getItem(STAMP); } catch (e) { /* ignore */ }
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { /* optional */ });
-  window.__liftbook = { b3: () => get3D(), get state() { return S; }, flush, save, pull: pullIfStale, openLogger, exportable, get db() { return !!db; } }; // for tests only
+  setupCloud();
+  window.__liftbook = { cloud: () => cloud, b3: () => get3D(), get state() { return S; }, flush, save, pull: pullIfStale, openLogger, exportable, get db() { return !!db; } }; // for tests only
   render();
   await splashDone;
+  const rec = recoveryFromHash();
+  if (rec && cloud.configured) { history.replaceState(null, '', location.pathname + location.search); recoverySheet(rec); }
+  else if (cloud.configured && !cloud.signedIn && !(() => { try { return localStorage.getItem(WELCOME_KEY); } catch (e) { return '1'; } })()) welcomeSheet();
   const sp = document.getElementById('splash');
   if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 450); }
 }
