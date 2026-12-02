@@ -1,10 +1,14 @@
 :root {
-  --bg: #0f1218; --card: #171c26; --line: #272e3d; --text: #e9ecf2; --mute: #98a1b3;
-  --accent: #ff7a3d; --accent-ink: #1a0d05; --band: #2dd4bf; --ok: #5ad19a; --bad: #ff6b6b;
-  --r: 12px;
+  /* "Forge": rubber-black floor, steel panels, chalk text, heat-metal accent. Plate colours mark meaning. */
+  --bg: #0a0b0e; --card: #14161b; --card2: #1a1d24; --line: #262a34; --text: #f3f0e8; --mute: #9ca2b0;
+  --accent: #ff6a2b; --accent2: #ff3d5a; --accent-ink: #1b0a03; --band: #2dd4bf; --ok: #3ddc97; --bad: #ff5468;
+  --gold: #ffc53d; --steel: #5b8def;
+  --heat: linear-gradient(135deg, #ff8a2b 0%, #ff4d3d 55%, #ff3d6e 100%);
+  --r: 14px;
   --font: "Barlow", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --display: "Barlow Condensed", "Barlow", system-ui, sans-serif;
   --ease: cubic-bezier(.2,.8,.2,1);
+  --spring: cubic-bezier(.34,1.56,.64,1);
   font-family: var(--font);
 }
 @font-face { font-family: "Barlow"; font-weight: 400; font-display: swap; src: url(fonts/barlow-latin-400-normal.woff2) format("woff2"); }
@@ -84,7 +88,7 @@ input:focus-visible, button:focus-visible, select:focus-visible { outline: 2px s
   background: #0c0e13; border: 1px solid var(--line); padding: 10px 14px; border-radius: 10px; font-size: 14px;
   opacity: 0; pointer-events: none; transition: opacity .15s; z-index: 30; max-width: 90vw; }
 #toast.on { opacity: 1; }
-.rest { background: #3a2a14; color: var(--accent); border-radius: 999px; padding: 6px 12px; font-variant-numeric: tabular-nums; border: 0; }
+.rest { background: rgba(255,106,43,.16); color: var(--accent); border-radius: 999px; padding: 6px 12px; font-variant-numeric: tabular-nums; border: 0; }
 .chk { display: flex; align-items: center; gap: 10px; min-height: 44px; }
 .chk input { width: 22px; height: 22px; }
 .days { display: grid; gap: 8px; }
@@ -224,10 +228,10 @@ select { max-width: 100%; }
 /* ---------- v6: motion, splash, polish ---------- */
 .btn, .tick, .wbtn, #tabs button, .qk, .step { transition: transform .12s var(--ease), background-color .15s, border-color .15s, color .15s, box-shadow .2s; }
 .btn:active, .tick:active, .wbtn:active, .qk:active, .step:active { transform: scale(.96); }
-.btn.pri { box-shadow: 0 0 0 0 rgba(255,122,61,0); }
+.btn.pri { box-shadow: 0 0 0 0 rgba(255,106,43,0); }
 @media (hover: hover) {
   .btn:hover { border-color: #3b455a; }
-  .btn.pri:hover { box-shadow: 0 6px 22px -6px rgba(255,122,61,.55); transform: translateY(-1px); }
+  .btn.pri:hover { box-shadow: 0 6px 22px -6px rgba(255,106,43,.55); transform: translateY(-1px); }
   .tick:hover { border-color: var(--ok); color: var(--ok); }
   .card, .stat { transition: border-color .2s, transform .2s var(--ease); }
   .card:hover, .stat:hover { border-color: #38425a; }
@@ -308,3 +312,140 @@ button:disabled { opacity: .5; cursor: not-allowed; }
 @media (prefers-reduced-motion:reduce){.sdot.syncing{animation:none}}
 .btn.danger{border-color:#f87171;color:#f87171}
 #authform input,#recform input{width:100%;margin:4px 0 10px}
+
+/* =====================================================================
+   v10 "Forge": rubber floor, steel panels, heat-metal accent, plate colours.
+   Everything below is additive; reduced-motion is honoured at the end.
+   ===================================================================== */
+body { background:
+    radial-gradient(1100px 520px at 12% -8%, rgba(255,106,43,.10), transparent 60%),
+    radial-gradient(900px 480px at 100% 0%, rgba(91,141,239,.07), transparent 55%),
+    var(--bg);
+  background-attachment: fixed; }
+/* knurled steel: a fine diamond grip on the header and tab bar, nothing else */
+#top, #tabs { background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.022) 0 1px, transparent 1px 5px), repeating-linear-gradient(-45deg, rgba(255,255,255,.022) 0 1px, transparent 1px 5px);
+  background-color: rgba(10,11,14,.88); -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2); }
+#top { border-bottom: 1px solid var(--line); box-shadow: 0 1px 0 rgba(255,106,43,.18), 0 12px 24px -18px rgba(0,0,0,.9); }
+#top h1 { font-weight: 700; font-size: 27px; letter-spacing: .2px; display: flex; align-items: center; gap: 10px; }
+#top h1::before { content: ""; width: 5px; height: 22px; border-radius: 2px; background: var(--heat); box-shadow: 0 0 14px rgba(255,90,60,.55); }
+
+/* tab bar with icons */
+#tabs button { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 9px 4px 8px; position: relative; font-size: 12px; letter-spacing: .2px; }
+#tabs button svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; transition: transform .25s var(--spring), filter .25s; }
+#tabs button[aria-current="true"] { color: var(--text); box-shadow: none; font-weight: 600; }
+#tabs button[aria-current="true"] svg { stroke: var(--accent); transform: translateY(-2px) scale(1.12); filter: drop-shadow(0 0 7px rgba(255,106,43,.6)); }
+#tabs button::before { content: ""; position: absolute; top: 0; left: 28%; right: 28%; height: 3px; border-radius: 0 0 4px 4px; background: var(--heat); transform: scaleX(0); transition: transform .3s var(--ease); }
+#tabs button[aria-current="true"]::before { transform: scaleX(1); }
+#tabs button:active svg { transform: scale(.88); }
+
+/* surfaces */
+.card, .stat { background: linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,0) 42%), var(--card); border-color: var(--line); box-shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 10px 24px -18px rgba(0,0,0,.8); }
+h2 { font-family: var(--display); font-size: 17px; letter-spacing: .5px; color: #c4c9d4; font-weight: 600; margin: 20px 0 8px; }
+.seg { background: var(--card); border-color: var(--line); }
+.seg button { transition: color .2s, background-color .2s, box-shadow .25s; }
+.seg button[aria-pressed="true"] { background: var(--card2); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent), 0 6px 14px -10px rgba(255,106,43,.7); }
+
+/* buttons: heat-metal primary with a sheen that sweeps on hover and a press-down on tap */
+.btn { border-radius: 12px; background: var(--card2); border-color: #2c313c; position: relative; overflow: hidden; }
+.btn.pri { background: var(--heat); border-color: transparent; color: var(--accent-ink); font-weight: 700; letter-spacing: .2px; box-shadow: 0 8px 22px -10px rgba(255,80,60,.65), inset 0 1px 0 rgba(255,255,255,.28); }
+.btn.pri::after { content: ""; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,.34) 50%, transparent 65%); transform: translateX(-120%); }
+.btn.danger { background: transparent; }
+@media (hover: hover) {
+  .btn:hover { border-color: #444c5e; background: #20242d; }
+  .btn.pri:hover { background: var(--heat); filter: brightness(1.06); box-shadow: 0 12px 28px -10px rgba(255,80,60,.8), inset 0 1px 0 rgba(255,255,255,.3); transform: translateY(-2px); }
+  .btn.pri:hover::after { transform: translateX(120%); transition: transform .7s var(--ease); }
+  .card:hover { border-color: #353b4a; }
+  .item { transition: background-color .15s, padding-left .2s var(--ease), box-shadow .2s; }
+  .item:hover { background: rgba(255,255,255,.035); padding-left: 10px; box-shadow: inset 3px 0 0 var(--accent); }
+  .chip:hover, .mchip:hover { border-color: var(--accent); transform: translateY(-1px); }
+  #tabs button:hover svg { transform: translateY(-1px) scale(1.06); }
+}
+.btn:active { transform: scale(.96) translateY(1px); }
+input:not([type=checkbox]), select, textarea { background: #0d0f13; border-color: #2a2f3a; transition: border-color .2s, box-shadow .2s, background-color .2s; }
+input:not([type=checkbox]):focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255,106,43,.18); outline: none; background: #101319; }
+
+/* set rows: ticking a set clanks like a plate going on */
+.srow { transition: background-color .25s; border-radius: 12px; }
+.srow.done { background: linear-gradient(90deg, rgba(61,220,151,.10), transparent 70%); }
+.srow.done input { background: rgba(61,220,151,.07); border-color: rgba(61,220,151,.5); }
+.tick { background: var(--card2); border-color: #2c313c; position: relative; overflow: visible; }
+.tick[aria-pressed="true"] { background: linear-gradient(135deg, #3ddc97, #20b57a); border-color: transparent; color: #03231a; box-shadow: 0 6px 16px -6px rgba(61,220,151,.7); animation: none; }
+.srow.burst .tick { animation: clank .42s var(--spring); }
+.srow.burst .tick::after { content: ""; position: absolute; inset: -2px; border-radius: 12px; border: 2px solid var(--ok); animation: ring .65s var(--ease) forwards; pointer-events: none; }
+.srow.burst { animation: flash .8s var(--ease); }
+@keyframes clank { 0% { transform: scale(.78) rotate(-8deg); } 55% { transform: scale(1.18) rotate(3deg); } 100% { transform: scale(1) rotate(0); } }
+@keyframes ring { from { opacity: .9; transform: scale(1); } to { opacity: 0; transform: scale(1.9); } }
+@keyframes flash { 0% { background-color: rgba(61,220,151,.32); } 100% { background-color: transparent; } }
+.wbtn[aria-pressed="true"] { background: rgba(255,197,61,.12); color: var(--gold); border-color: var(--gold); }
+
+/* rest timer fills like a plate loading, and goes hot in the last ten seconds */
+.rest { --p: 100; background: linear-gradient(90deg, rgba(255,106,43,.42) calc(var(--p) * 1%), rgba(255,106,43,.12) calc(var(--p) * 1%)); color: #ffd9c4; border: 1px solid rgba(255,106,43,.45); font-weight: 600; letter-spacing: .3px; transition: background .4s linear; }
+.rest.hot { animation: hot .9s ease-in-out infinite; border-color: var(--bad); color: #fff; }
+@keyframes hot { 50% { box-shadow: 0 0 0 5px rgba(255,84,104,.22); } }
+
+/* bars grow in (only when a screen is entered, so typing never replays them) */
+.bar { background: #0d0f13; border: 1px solid #20242d; height: 16px; border-radius: 8px; }
+.bar .fill { background: var(--heat); border-radius: 5px; top: 3px; bottom: 3px; box-shadow: 0 0 12px rgba(255,90,60,.35); transform-origin: left center; }
+.bar .band { background: rgba(45,212,191,.16); }
+#view.enter .bar .fill { animation: grow .75s var(--ease) both; }
+#view.enter .mrow:nth-child(2) .fill, #view.enter .mbar:nth-child(2) .fill { animation-delay: .05s; } #view.enter .mrow:nth-child(3) .fill, #view.enter .mbar:nth-child(3) .fill { animation-delay: .1s; }
+#view.enter .mrow:nth-child(4) .fill, #view.enter .mbar:nth-child(4) .fill { animation-delay: .15s; } #view.enter .mrow:nth-child(n+5) .fill, #view.enter .mbar:nth-child(n+5) .fill { animation-delay: .2s; }
+@keyframes grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.vb i { background: linear-gradient(180deg, #ff8a2b, #ff3d5a); box-shadow: 0 0 10px rgba(255,90,60,.3); transform-origin: bottom; }
+#view.enter .vb i { animation: growY .7s var(--ease) both; }
+@keyframes growY { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+.spark i.cur { background: var(--heat); }
+.stat b { background: linear-gradient(180deg, #fff, #d8d3c6); -webkit-background-clip: text; background-clip: text; color: transparent; }
+
+/* week strip: finished days fill like a plate */
+.wk div { background: var(--card); transition: border-color .2s, transform .2s var(--ease); }
+.wk div.now { border-color: var(--accent); box-shadow: 0 0 0 1px rgba(255,106,43,.3), 0 8px 18px -12px rgba(255,106,43,.7); }
+.wk i.on { background: radial-gradient(circle at 50% 50%, #0a0b0e 0 22%, transparent 24%), var(--heat); border-color: transparent; box-shadow: 0 0 10px rgba(255,90,60,.55); animation: pop .4s var(--spring); }
+
+/* empty states get a barbell that breathes */
+.empty::before { content: ""; display: block; width: 92px; height: 38px; margin: 0 auto 12px; opacity: .85; animation: lift 2.4s ease-in-out infinite;
+  background: no-repeat center/contain url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 92 38'%3E%3Crect x='6' y='17' width='80' height='4' rx='2' fill='%235b667d'/%3E%3Crect x='14' y='4' width='7' height='30' rx='2' fill='%23e03a3e'/%3E%3Crect x='23' y='9' width='6' height='20' rx='2' fill='%232f6fd0'/%3E%3Crect x='71' y='4' width='7' height='30' rx='2' fill='%23e03a3e'/%3E%3Crect x='63' y='9' width='6' height='20' rx='2' fill='%232f6fd0'/%3E%3C/svg%3E"); }
+.empty b { font-family: var(--display); font-size: 22px; font-weight: 700; }
+@keyframes lift { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+.quote { border-image: var(--heat) 1; border-left-width: 3px; font-size: 21px; }
+
+/* toast + sheets */
+#toast { background: rgba(20,22,27,.96); border: 1px solid #333a49; box-shadow: 0 14px 34px -10px rgba(0,0,0,.8); transform: translate(-50%, 14px) scale(.96); }
+#toast.on { transform: translate(-50%, 0) scale(1); transition: opacity .2s, transform .35s var(--spring); }
+#overlay { -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); background: rgba(6,7,10,.78); }
+#overlay:not([hidden]) .sheet { animation: sheetUp .34s var(--spring) both; background: linear-gradient(180deg, rgba(255,255,255,.03), transparent 30%), var(--bg); border-color: #2c313c; }
+@keyframes sheetUp { from { opacity: 0; transform: translateY(26px) scale(.98); } to { opacity: 1; transform: none; } }
+
+/* new personal best: a gold plate spins up with sparks */
+.prburst { position: fixed; left: 50%; top: 38%; z-index: 60; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 2px; pointer-events: none; text-align: center; animation: prLife 2.1s var(--ease) forwards; }
+.prburst b { font-family: var(--display); font-size: 40px; font-weight: 700; letter-spacing: 1px; line-height: 1; color: var(--gold); text-shadow: 0 0 24px rgba(255,197,61,.7), 0 3px 0 rgba(0,0,0,.5); }
+.prburst span { font-size: 15px; color: #fff; text-shadow: 0 2px 8px #000; max-width: 70vw; }
+.prplate { width: 96px; height: 96px; filter: drop-shadow(0 0 22px rgba(255,197,61,.65)); animation: spinIn 1s var(--spring) both; }
+.prplate svg { width: 100%; height: 100%; }
+.prplate circle:nth-child(1) { fill: #3a2c08; stroke: var(--gold); stroke-width: 5; } .prplate circle:nth-child(2) { fill: none; stroke: #ffe08a; stroke-width: 2.5; } .prplate circle:nth-child(3) { fill: var(--gold); }
+.prburst i { position: absolute; left: 50%; top: 48px; width: 6px; height: 6px; border-radius: 50%; background: var(--gold); box-shadow: 0 0 8px var(--gold); opacity: 0; animation: spark .9s .15s var(--ease) forwards; --x: calc(cos(var(--a)) * var(--d)); --y: calc(sin(var(--a)) * var(--d)); }
+@keyframes spark { 0% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 100% { opacity: 0; transform: translate(calc(-50% + var(--x)), calc(-50% + var(--y))) scale(.2); } }
+@keyframes spinIn { from { transform: scale(.2) rotate(-360deg); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes prLife { 0% { opacity: 0; } 8% { opacity: 1; } 78% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -64%); } }
+
+/* splash: Olympic plate colours */
+#splash { background: radial-gradient(700px 420px at 50% 40%, rgba(255,106,43,.12), transparent 70%), var(--bg); }
+#splash .p1, #splash .q1 { fill: #e03a3e; } #splash .p2, #splash .q2 { fill: #2f6fd0; } #splash .p3, #splash .q3 { fill: #f2c230; }
+#splash .wm { background: var(--heat); -webkit-background-clip: text; background-clip: text; color: transparent; font-size: 48px; }
+
+/* desktop sidebar keeps the heat accent; icons sit left of the label */
+@media (min-width: 1000px) {
+  #tabs { background-image: none; background-color: var(--bg); }
+  #tabs::before { background: var(--heat); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  #tabs button { flex-direction: row; justify-content: flex-start; gap: 12px; font-size: 15px; }
+  #tabs button::before { left: 0; right: auto; top: 22%; bottom: 22%; width: 3px; height: auto; border-radius: 0 3px 3px 0; transform: scaleY(0); }
+  #tabs button[aria-current="true"]::before { transform: scaleY(1); }
+  #tabs button[aria-current="true"] { box-shadow: none; background: var(--card); }
+  #tabs button::after { margin-left: auto; }
+}
+.item.aihelp { border-color: rgba(255,106,43,.45); color: #ffb88a; }
+.aiwarn { background: rgba(255,197,61,.08); border-color: rgba(255,197,61,.3); color: #f0d48a; }
+@media (prefers-reduced-motion: reduce) {
+  .prburst, .srow.burst, .srow.burst .tick, .srow.burst .tick::after, .empty::before, .rest.hot { animation: none !important; }
+  #overlay:not([hidden]) .sheet { animation: none !important; }
+}

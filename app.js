@@ -77,7 +77,7 @@ function legacy() {
 }
 let S = blank();
 let db = null;
-const ui = { showAll: false, mapScope: 'week', mapView: 'front', sel: null, vb: null, tab: 'train', sub: { train: 'log', progress: 'totals', food: 'today' }, week: C.weekStart(today()), day: today(), rest: null, openHist: null, models: [], strEx: null, cards: [], drafts: {}, histN: 40, cardsDay: null, totP: 'week', totA: C.ymd(new Date()), pickMuscle: null, stale: false, auth: null, recovery: null, seedH: null, syncWas: '', coach: { busy: '', plan: null, log: [], a: '', b: '', q: '' } };
+const ui = { burst: null, restTotal: 0, showAll: false, mapScope: 'week', mapView: 'front', sel: null, vb: null, tab: 'train', sub: { train: 'log', progress: 'totals', food: 'today' }, week: C.weekStart(today()), day: today(), rest: null, openHist: null, models: [], strEx: null, cards: [], drafts: {}, histN: 40, cardsDay: null, totP: 'week', totA: C.ymd(new Date()), pickMuscle: null, stale: false, auth: null, recovery: null, seedH: null, syncWas: '', coach: { busy: '', plan: null, log: [], a: '', b: '', q: '' } };
 
 let saveT = null, dirty = false;
 function save() { dirty = true; clearTimeout(saveT); saveT = setTimeout(flush, 250); cloud?.schedule(); }
@@ -174,14 +174,16 @@ function commitDraft(exId, ei, di) {
   else C.appendEntry(S.sessions, { date: today(), gymId: S.gymId, name: dayTemplate()?.name || 'Workout', now: Date.now(), id: uid() }, { id: uid(), exId, sets: [p.set] });
   ui.drafts[exId].splice(di, 1);
   const now = C.isWorking(p.set) ? C.e1rm(p.set.w, p.set.r) : 0;
-  if (S.settings.autoRest > 0) ui.rest = Date.now() + S.settings.autoRest * 1000;
+  if (S.settings.autoRest > 0) startRest(S.settings.autoRest);
+  ui.burst = { ex: exId, i: Math.max(0, ((todaySession()?.entries.find((x) => x.exId === exId))?.sets.length || 1) - 1) }; setTimeout(() => { ui.burst = null; }, 900); buzz(18);
   save();
-  if (before > 0 && now > before) toast(`New e1RM best for ${exById(exId)?.name ?? 'this lift'}`);
+  if (before > 0 && now > before) celebrate('New best', exById(exId)?.name ?? 'this lift');
   return true;
 }
 function setRow(exId, ei, kind, i, st, n) {
   const done = kind === 's', at = `data-ex="${esc(exId)}" data-ei="${ei ?? ''}" data-k="${kind}" data-i="${i}"`;
-  return `<div class="srow ${done ? 'done' : ''}"><span class="n">${n}</span>
+  const burst = done && ui.burst && ui.burst.ex === exId && ui.burst.i === i;
+  return `<div class="srow ${done ? 'done' : ''}${burst ? ' burst' : ''}"><span class="n">${n}</span>
     <input class="${st.warm ? 'warm-row' : ''}" inputmode="decimal" data-cf="w" ${at} value="${esc(st.w)}" placeholder="${unit()}" aria-label="Weight, set ${n}">
     <input class="${st.warm ? 'warm-row' : ''}" inputmode="numeric" data-cf="r" ${at} value="${esc(st.r)}" placeholder="reps" aria-label="Reps, set ${n}">
     <button class="wbtn" aria-pressed="${!!st.warm}" data-act="cwarm" ${at} aria-label="Warm-up set ${n}">W</button>
@@ -993,6 +995,17 @@ function openExEdit(id) {
 }
 
 // ---------- Render ----------
+function startRest(sec) { ui.rest = Date.now() + sec * 1000; ui.restTotal = sec * 1000; }
+function buzz(ms) { try { if (!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) navigator.vibrate?.(ms); } catch (e) { /* unsupported */ } }
+// A new best deserves a moment: a gold plate spins up with sparks, then gets out of the way.
+function celebrate(title, sub = '', force = false) {
+  if (calm() && !force) { toast(sub ? `New e1RM best for ${sub}` : title); return; } // reduced motion: say it, don't show it
+  document.querySelector('.prburst')?.remove();
+  const el = document.createElement('div'); el.className = 'prburst'; el.setAttribute('aria-hidden', 'true');
+  el.innerHTML = `<div class="prplate"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="46"/><circle cx="50" cy="50" r="30"/><circle cx="50" cy="50" r="8"/></svg></div><b>${esc(title)}</b><span>${esc(sub)}</span>${Array.from({ length: 12 }, (_, i) => `<i style="--a:${i * 30}deg;--d:${70 + (i % 3) * 18}px"></i>`).join('')}`;
+  document.body.appendChild(el); buzz([30, 40, 60]);
+  setTimeout(() => el.remove(), 2100);
+}
 function render() {
   document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-current', String(b.dataset.tab === ui.tab)));
   const titles = { train: 'Train', food: 'Food', progress: 'Progress', coach: 'Coach', more: 'More' };
@@ -1029,6 +1042,8 @@ function tick() {
   const left = Math.ceil((ui.rest - Date.now()) / 1000);
   if (left <= 0) { ui.rest = null; el.hidden = true; toast('Rest over'); try { navigator.vibrate?.(200); } catch (e) { /* unsupported */ } return; }
   el.hidden = false; el.textContent = `Rest ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+  el.style.setProperty('--p', String(Math.max(0, Math.min(100, (left * 1000 / (ui.restTotal || left * 1000)) * 100))));
+  el.classList.toggle('hot', left <= 10);
 }
 setInterval(tick, 500);
 
@@ -1078,7 +1093,7 @@ document.addEventListener('click', async (e) => {
     case 'closeov':
       if (ui.picker?.mode === 'tpl') { ui.tpl.ex = ui.picker.selected; closeOverlay(); renderTplEditor(); } else { closeOverlay(); render(); }
       break;
-    case 'rest': ui.rest = Date.now() + +d.sec * 1000; render(); break;
+    case 'rest': startRest(+d.sec); render(); break;
     // exercise logger
     case 'starttpl': { const t = dayTemplate(); if (t) { for (const id of t.ex) if (exById(id) && !ui.cards.includes(id) && !todaySession()?.entries.some((e) => e.exId === id)) { ui.cards.push(id); ui.drafts[id] = lastRows(id); } render(); } break; }
     case 'cadd': { const rows = (ui.drafts[d.ex] ||= []), en = entryAt(d.ei), base = rows.at(-1) || en?.sets.at(-1); rows.push({ w: base?.w ?? '', r: base?.r ?? '', warm: false }); render(); break; }
@@ -1122,7 +1137,7 @@ document.addEventListener('click', async (e) => {
       if (dr.edit) S.sessions.find((x) => x.id === dr.edit.sid).entries[dr.edit.ei] = { exId: dr.exId, sets };
       else C.appendEntry(S.sessions, { date: today(), gymId: S.gymId, name: dayTemplate()?.name || 'Workout', now: Date.now(), id: uid() }, { exId: dr.exId, sets });
       save(); closeOverlay(); render();
-      toast(before > 0 && now > before ? `Saved. New e1RM best for ${ex?.name}` : 'Saved'); break;
+      if (before > 0 && now > before) celebrate('New best', ex?.name ?? ''); else toast('Saved'); break;
     }
     case 'entryedit': openLogger(S.sessions.find((x) => x.id === d.sid).entries[+d.ei].exId, { sid: d.sid, ei: +d.ei }); break;
     case 'entrydel': {
@@ -1492,12 +1507,12 @@ async function init() {
   try { myStamp = localStorage.getItem(STAMP); } catch (e) { /* ignore */ }
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { /* optional */ });
   setupCloud();
-  window.__liftbook = { cloud: () => cloud, b3: () => get3D(), get state() { return S; }, flush, save, pull: pullIfStale, openLogger, exportable, get db() { return !!db; } }; // for tests only
+  window.__liftbook = { celebrate, cloud: () => cloud, b3: () => get3D(), get state() { return S; }, flush, save, pull: pullIfStale, openLogger, exportable, get db() { return !!db; } }; // for tests only
   render();
   await splashDone;
   const rec = recoveryFromHash();
   if (rec && cloud.configured) { history.replaceState(null, '', location.pathname + location.search); recoverySheet(rec); }
-  else if (cloud.configured && !cloud.signedIn && !(() => { try { return localStorage.getItem(WELCOME_KEY); } catch (e) { return '1'; } })()) welcomeSheet();
+  else if (cloud.configured && !cloud.signedIn && !(navigator.webdriver && !localStorage.getItem('liftbook.supabase')) && !(() => { try { return localStorage.getItem(WELCOME_KEY); } catch (e) { return '1'; } })()) welcomeSheet();
   const sp = document.getElementById('splash');
   if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 450); }
 }

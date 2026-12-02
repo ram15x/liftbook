@@ -1,7 +1,7 @@
 // Coach personas. Each persona is an original character: a name, a voice for the prompt and an avatar.
 // Adding another coach later = add one entry to PERSONAS (and draw its avatar).
 
-const SKIN = '#c68b5e', SKIN_D = '#a8704a', HAIR = '#1b1512', ACC = '#ff7a3d', TANK = '#232a38';
+const SKIN = '#c68b5e', SKIN_D = '#a8704a', HAIR = '#1b1512', ACC = '#ff6a2b', TANK = '#232a38';
 
 function ramAvatar(mood = 'idle') {
   const mouth = {
