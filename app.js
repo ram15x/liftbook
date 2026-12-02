@@ -133,11 +133,22 @@ function viewLog() {
   const ts = todaySession(), t = dayTemplate(), eq = equipSet();
   const logged = new Set((ts?.entries || []).map((e) => e.exId));
   const queue = t ? t.ex.filter((id) => exById(id)) : [];
+  const ws = C.weekStart(today()), days = Array.from({ length: 7 }, (_, i) => C.addDays(ws, i));
+  const inWeek = S.sessions.filter((x) => x.date >= days[0] && x.date <= days[6]);
+  const weekSets = inWeek.reduce((a, x) => a + x.entries.reduce((b, en) => b + en.sets.filter(C.isWorking).length, 0), 0);
+  const trainedDays = new Set(inWeek.map((x) => x.date)).size;
+  const strip = `<div class="wk" aria-label="This week">${days.map((dt, i) => `<div class="${dt === today() ? 'now' : ''}"><small>${DAYS[i][0]}</small><i class="${inWeek.some((x) => x.date === dt) ? 'on' : ''}"></i></div>`).join('')}</div>
+    <div class="mute small" style="margin:-4px 0 10px">${trainedDays ? `${trainedDays} training day${trainedDays === 1 ? '' : 's'} · ${weekSets} working sets this week` : 'No workouts yet this week.'}</div>`;
+  const cutoff = C.ymd(new Date(Date.now() - 60 * 86400000)), cnt = new Map();
+  for (const x of S.sessions) if (x.date >= cutoff) for (const en of x.entries) cnt.set(en.exId, (cnt.get(en.exId) || 0) + 1);
+  const quick = [...cnt].filter(([id]) => exById(id) && C.exAvailable(exById(id), eq)).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([id]) => id);
+  const quickHtml = quick.length ? `<div class="mute small" style="margin:6px 0 4px">Your usual</div><div class="chips qk">${quick.map((id) => `<button class="chip" data-act="logex" data-id="${id}">${logged.has(id) ? '✓ ' : ''}${esc(exById(id).name)}</button>`).join('')}</div>` : '';
   return `
+    ${strip}
     <div class="row"><select data-act="gymsel" aria-label="Gym">${S.gyms.map((g) => opt(g.id, S.gymId, esc(g.name))).join('')}</select><button class="btn" data-act="gymmanage">Gyms</button></div>
     <button class="btn pri block" style="margin:12px 0" data-act="pick">+ Log an exercise</button>
     ${t ? `<h2>${esc(t.name)} · today's plan</h2><div class="card" style="padding:4px 12px">${queue.map((id) => `<button class="item" data-act="logex" data-id="${id}"><span>${logged.has(id) ? '✓ ' : ''}${esc(exById(id).name)}</span><small>${C.exAvailable(exById(id), eq) ? '' : 'not in this gym'}</small></button>`).join('')}</div>`
-      : `<div class="mute small">Nothing scheduled today. Log any exercise above, or set up a split in Plan.</div>`}
+      : quickHtml}
     <h2>Logged today</h2>
     ${ts ? ts.entries.map((en, ei) => `<div class="card"><div class="row sp"><div><b>${esc(exById(en.exId)?.name ?? 'Deleted exercise')}</b><div class="mute small">${esc(fmtSets(en.sets))}</div></div>
       <button class="btn sm" data-act="entryedit" data-sid="${ts.id}" data-ei="${ei}">Edit</button></div></div>`).join('')
@@ -154,7 +165,18 @@ function openLogger(exId, edit = null) {
     sets = last ? last.sets.map((x) => ({ w: x.w, r: x.r, warm: false })) : [{ w: '', r: '', warm: false }];
     prefilled = !!last;
   }
-  ui.draft = { exId, sets, edit, prefilled, name: ex?.name };
+  ui.draft = { exId, sets, edit, prefilled, name: ex?.name }; ui.dfocus = null;
+  renderLogger();
+}
+const stepSize = () => (unit() === 'kg' ? 2.5 : 5);
+const stepTarget = () => Math.min(ui.dfocus ?? ui.draft.sets.length - 1, ui.draft.sets.length - 1);
+function stepSet(f, dir) {
+  const sets = ui.draft.sets, i = stepTarget();
+  const cur = num(sets[i][f]), prev = i > 0 ? num(sets[i - 1][f]) : NaN;
+  const base = Number.isFinite(cur) ? cur : Number.isFinite(prev) ? prev : 0;
+  const step = f === 'w' ? stepSize() : 1, max = f === 'w' ? 1000 : 100;
+  const v = Math.min(max, Math.max(0, Math.round((base + dir * step) * 10) / 10));
+  sets[i][f] = String(v);
   renderLogger();
 }
 function renderLogger() {
@@ -169,7 +191,9 @@ function renderLogger() {
         <input class="${st.warm ? 'warm-row' : ''}" inputmode="numeric" data-df="r" data-si="${si}" value="${esc(st.r)}" aria-label="Reps, set ${si + 1}">
         <button class="wbtn" aria-pressed="${!!st.warm}" data-act="dwarm" data-si="${si}">W</button>
         <button class="x" data-act="ddel" data-si="${si}" aria-label="Delete set ${si + 1}">−</button>`).join('')}</div>
-      <button class="btn sm" style="margin-top:8px" data-act="dadd">+ Set</button></div>
+      <div class="row" style="margin-top:8px"><button class="btn sm" data-act="dadd">+ Set</button><span class="mute small grow" style="text-align:right">Adjust set ${stepTarget() + 1}</span></div>
+      <div class="step"><span>${unit()}</span><button class="btn" data-act="dstep" data-f="w" data-d="-1" aria-label="Weight down">−${stepSize()}</button><button class="btn" data-act="dstep" data-f="w" data-d="1" aria-label="Weight up">+${stepSize()}</button>
+      <span>reps</span><button class="btn" data-act="dstep" data-f="r" data-d="-1" aria-label="Reps down">−1</button><button class="btn" data-act="dstep" data-f="r" data-d="1" aria-label="Reps up">+1</button></div></div>
     <div class="row"><button class="btn grow" data-act="rest" data-sec="90">Rest 90s</button><button class="btn pri grow" data-act="dsave">Save</button></div>
     ${d.edit ? '<button class="btn ghost danger" data-act="entrydel">Delete this exercise entry</button>' : ''}`);
 }
@@ -181,8 +205,11 @@ function viewHistory() {
     const open = ui.openHist === s.id;
     const n = s.entries.reduce((a, en) => a + en.sets.filter(C.isWorking).length, 0);
     const g = S.gyms.find((x) => x.id === s.gymId);
+    const muscles = [...new Set(s.entries.map((en) => exById(en.exId)?.primary).filter(Boolean))].slice(0, 3).join(' · ');
+    const title = s.name && s.name !== 'Workout' ? `${s.name}${muscles ? ' · ' + muscles : ''}` : muscles || 'Workout';
+    const dt = C.parseYmd(s.date).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
     return `<div class="card"><button class="item" style="border:0;padding:0" data-act="hist" data-id="${s.id}">
-      <span><b>${esc(s.name)}</b><br><small>${s.date}${g ? ` · ${esc(g.name)}` : ''} · ${n} working sets · ${Math.round(C.sessionLoad(s)).toLocaleString()} ${unit()} total</small></span><span>${open ? '▴' : '▾'}</span></button>
+      <span><b>${esc(title)}</b><br><small>${dt}${g && S.gyms.length > 1 ? ` · ${esc(g.name)}` : ''} · ${n} sets · ${Math.round(C.sessionLoad(s)).toLocaleString()} ${unit()}</small></span><span>${open ? '▴' : '▾'}</span></button>
       ${open ? `<div style="margin-top:8px">${s.entries.map((en, ei) => `<div class="row sp small" style="margin:6px 0"><span><b>${esc(exById(en.exId)?.name ?? 'Deleted exercise')}</b><br><span class="mute">${esc(fmtSets(en.sets))}</span></span><button class="btn sm" data-act="entryedit" data-sid="${s.id}" data-ei="${ei}">Edit</button></div>`).join('')}
       <button class="btn sm danger" style="margin-top:6px" data-act="delsess" data-id="${s.id}">Delete whole day</button></div>` : ''}</div>`;
   }).join('');
@@ -283,8 +310,8 @@ function viewMap() {
   const k = scope === 'session' ? 0.5 : 1;
   const unitL = scope === 'session' ? 'sets' : 'sets/wk';
   return `
-    <div class="seg sm" role="group" aria-label="Time scope">${C.SCOPES.map((s) => `<button data-act="mapscope" data-v="${s}" aria-pressed="${scope === s}">${SCOPE_NAMES[s]}</button>`).join('')}</div>
-    <div class="seg sm" role="group" aria-label="Body side"><button data-act="mapview" data-v="front" aria-pressed="${ui.mapView === 'front'}">Front</button><button data-act="mapview" data-v="back" aria-pressed="${ui.mapView === 'back'}">Back</button></div>
+    <div class="row"><div class="seg sm grow" role="group" aria-label="Time scope">${C.SCOPES.map((s) => `<button data-act="mapscope" data-v="${s}" aria-pressed="${scope === s}">${SCOPE_NAMES[s]}</button>`).join('')}</div>
+    <button class="btn sm" style="margin-bottom:12px;white-space:nowrap" data-act="mapview" data-v="${ui.mapView === 'front' ? 'back' : 'front'}" aria-label="Show ${ui.mapView === 'front' ? 'back' : 'front'} of body">↻ ${ui.mapView === 'front' ? 'Back' : 'Front'}</button></div>
     <div class="mute small">${esc(sv.label)}${S.sessions.length ? '' : '. Log a workout and the map lights up.'}</div>
     <div class="holo">${bodySvg(ui.mapView, levels, sv.values, ui.sel)}${ui.sel ? `<div class="cap" aria-hidden="true"><b>${ui.sel}</b> ${fmtN(sv.values[ui.sel])} ${unitL} · ${LV_NAMES[levels[ui.sel]]}</div>` : ''}</div>
     <div class="legend" aria-label="Colour legend">${LV_NAMES.map((n, i) => `<span><i style="background:${LV_COL[i]}"></i>${n}</span>`).join('')}</div>
@@ -706,6 +733,7 @@ document.addEventListener('click', async (e) => {
       break;
     case 'rest': ui.rest = Date.now() + +d.sec * 1000; render(); break;
     // exercise logger
+    case 'dstep': stepSet(d.f, +d.d); break;
     case 'dadd': { const last = ui.draft.sets.at(-1); ui.draft.sets.push({ w: last?.w ?? '', r: last?.r ?? '', warm: false }); renderLogger(); break; }
     case 'ddel': ui.draft.sets.splice(+d.si, 1); if (!ui.draft.sets.length) ui.draft.sets.push({ w: '', r: '', warm: false }); renderLogger(); break;
     case 'dwarm': ui.draft.sets[+d.si].warm = !ui.draft.sets[+d.si].warm; renderLogger(); break;
@@ -887,6 +915,7 @@ document.addEventListener('keydown', (e) => {
   if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); mapSelect(g.dataset.m); }
 });
 
+document.addEventListener('focusin', (e) => { const t = e.target; if (t.dataset?.df && ui.draft) ui.dfocus = +t.dataset.si; });
 document.addEventListener('input', (e) => {
   const t = e.target;
   if (t.id === 'q') { $('#plist').innerHTML = pickerList(t.value); return; }

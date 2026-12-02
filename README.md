@@ -76,3 +76,10 @@ What it found and what changed:
 - The service worker was cache-first, so updates would never reach your friends. It is now network-first with the cache as the offline fallback.
 
 Not covered: real phones, real keyboards, real camera. Those need a person.
+
+## v4 usability pass
+
+- Train: a Mon–Sun strip shows which days you trained, plus "your usual" exercises (most used in the last 60 days, available in this gym) for one-tap logging.
+- Logger: +/− buttons (2.5 kg or 5 lb, and 1 rep) adjust the set you last tapped, so you rarely need the keyboard. Values are checked when you save.
+- History: cards are named by the muscles trained and use readable dates.
+- Map: the time scope and the front/back flip share one row, so the body is higher on the screen.

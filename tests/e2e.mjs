@@ -407,7 +407,7 @@ assert.equal(await fullW(), fw, 'back to the whole body');
 assert.equal(await page.$('.mcard'), null);
 // a muscle only visible from behind flips the view
 await click('.mchip[data-m="Hamstrings"]');
-assert.equal(await page.$eval('[data-act="mapview"][data-v="back"]', (b) => b.getAttribute('aria-pressed')), 'true');
+assert.equal(await page.$eval('[data-act="mapview"]', (b) => b.dataset.v), 'front', 'now showing the back, so the button offers the front');
 assert.equal(await text('.mcard h3'), 'Hamstrings');
 assert.match(await text('.mcard'), /Never trained yet/);
 await click('[data-act="mapview"][data-v="front"]'); // Hamstrings is not on the front, selection clears

@@ -221,6 +221,38 @@ for (const tz of ['America/Los_Angeles', 'Pacific/Kiritimati', 'Asia/Calcutta'])
   await p.close();
 }
 
+// ---------- 10. v4 UX: steppers, usual picks, week strip, readable history ----------
+{
+  const p = await open(); await wipe(p);
+  await p.evaluate(() => { const S = window.__liftbook.state; const id = S.exercises.find((e) => e.id === 'bench')?.id || S.exercises[0].id; window.__exId = id;
+    const d = new Date(); const pad = (n) => String(n).padStart(2, '0'); const ds = (o) => { const x = new Date(d - o * 86400000); return `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`; };
+    for (const o of [0, 3, 6]) S.sessions.push({ id: 'u' + o, date: ds(o), gymId: S.gymId, name: 'Workout', done: true, entries: [{ id: 'ue' + o, exId: id, sets: [{ w: '60', r: '8', warm: false }] }] });
+    window.__liftbook.save(); });
+  await p.evaluate(() => window.__liftbook.flush()); await p.reload({ waitUntil: 'networkidle0' });
+  const html = await p.evaluate(() => document.querySelector('#view, main, body').innerText);
+  check('train: week strip shows training days', /training day/.test(html), html.slice(0, 80).replace(/\n/g, ' '));
+  const usual = await p.$$eval('.qk .chip', (c) => c.length);
+  check('train: "your usual" quick picks appear', usual >= 1, `chips=${usual}`);
+  // stepper
+  await p.evaluate(() => window.__liftbook.openLogger(window.__liftbook.state.sessions[0].entries[0].exId));
+  await sleep(100);
+  const vals = async () => p.$$eval('#overlay input:not([type=checkbox])', (i) => i.map((x) => x.value));
+  const before = await vals();
+  await click(p, '[data-act="dstep"][data-f="w"][data-d="1"]'); await click(p, '[data-act="dstep"][data-f="r"][data-d="1"]'); await click(p, '[data-act="dstep"][data-f="r"][data-d="1"]');
+  const after = await vals();
+  check('logger: +2.5 kg and +2 reps via steppers (from the pre-filled 60x8)', before[0] === '60' && Number(after[0]) === 62.5 && Number(after[1]) === 10, `${before} -> ${after}`);
+  for (let i = 0; i < 80; i++) await click(p, '[data-act="dstep"][data-f="r"][data-d="-1"]');
+  const floor = await vals();
+  check('logger: reps stepper floors at 0', floor[1] === '0', String(floor));
+  await click(p, '[data-act="dcancel"]');
+  // history title
+  await click(p, '[data-tab="train"]'); await click(p, '[data-act="sub"][data-v="history"]');
+  const title = await p.$eval('.card .item b', (e) => e.textContent);
+  check('history: card title names muscles, not just "Workout"', title !== 'Workout' && title.length > 0, title);
+  const stepErr = p.errs.length === 0; check('v4 UX: no page errors', stepErr, p.errs.join(' | '));
+  await p.close();
+}
+
 await browser.close();
 const failed = results.filter((r) => !r[1]);
 console.log(`\n${results.length - failed.length}/${results.length} passed`);
