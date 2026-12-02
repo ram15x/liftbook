@@ -7,17 +7,21 @@ export const PROVIDERS = {
   groq: { name: 'Groq', base: 'https://api.groq.com/openai/v1', keyHint: 'gsk_...', keyUrl: 'https://console.groq.com/keys' },
 };
 const prov = (p) => PROVIDERS[p] || PROVIDERS.openrouter;
+// Reasoning models spend part of max_tokens on hidden thinking, so a small cap can return an EMPTY answer.
+const isReasoning = (m) => /gpt-oss|qwen3|deepseek-r|-r1|\bo[134]\b|reason|thinking/i.test(m || '');
+const stripThink = (t) => t.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
 
 export async function chat({ provider = 'openrouter', key, model, messages, signal, maxTokens = 1800, temperature = 0.2 }) {
   const P = prov(provider);
   if (!key) throw new Error(`Add your ${P.name} key in More → AI.`);
   if (!model) throw new Error('Choose a model in More → AI.');
+  if (isReasoning(model)) maxTokens = Math.max(maxTokens * 2, 1500);
   let res;
   try {
     res = await fetch(`${P.base}/chat/completions`, {
       method: 'POST', signal,
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json', ...(provider === 'openrouter' ? { 'X-Title': 'Liftbook' } : {}) },
-      body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens }),
+      body: JSON.stringify({ model, messages, temperature, max_tokens: maxTokens, ...(provider === 'groq' && /gpt-oss/i.test(model) ? { reasoning_effort: 'low' } : {}) }),
     });
   } catch (e) {
     if (e.name === 'AbortError') throw e;
@@ -29,8 +33,9 @@ export async function chat({ provider = 'openrouter', key, model, messages, sign
     const hint = res.status === 401 ? ' (check the key)' : res.status === 402 ? ' (credits needed for this model)' : res.status === 429 ? ' (rate limited, wait and retry)' : '';
     throw new Error(`${P.name} ${res.status}: ${msg}${hint}`);
   }
-  const text = data?.choices?.[0]?.message?.content;
-  if (typeof text !== 'string' || !text.trim()) throw new Error('The model returned an empty answer. Try again or pick another model.');
+  const raw = data?.choices?.[0]?.message?.content;
+  const text = typeof raw === 'string' ? stripThink(raw) : raw;
+  if (typeof text !== 'string' || !text) throw new Error('The model returned an empty answer. Try again or pick another model.');
   return text;
 }
 
@@ -109,7 +114,7 @@ or {"unknown":true} if you are not sure.` }] });
 
 // ---- Coach ----
 // Facts are computed in code (core.coachFacts). The model argues from them; it is not asked to count.
-export const COACH_RULES = `You are a gym coach inside a training log app. Be direct and honest. Do not flatter and do not pad. If the numbers show a problem (a muscle trained too often, a lift stalling, protein too low, a weak plan), say so plainly and say what to change. Use ONLY the facts supplied below for anything about this person's history; if something is not in the facts, say you cannot tell. Never invent numbers, dates or lifts. Keep answers short: under 180 words unless asked for more. No medical diagnosis; for pain, injury or health conditions tell them to see a professional. Plain text, no markdown tables.`;
+export const COACH_RULES = `You are a gym coach inside a training log app. Be direct and honest. Do not flatter and do not pad. If the numbers show a problem (a muscle trained too often, a lift stalling, protein too low, a weak plan), say so plainly and say what to change. Use ONLY the facts supplied below for anything about this person's history; if something is not in the facts, say you cannot tell. Never invent numbers, dates or lifts. Be blunt about the work, never about the person: no insults, name-calling or mocking. Keep answers short: under 180 words unless asked for more. No medical diagnosis; for pain, injury or health conditions tell them to see a professional. Plain text, no markdown tables.`;
 
 const factsBlock = (facts) => `FACTS (computed by the app, trust these):
 ${JSON.stringify(facts)}`;

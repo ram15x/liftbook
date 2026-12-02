@@ -23,11 +23,11 @@ page.on('request', (req) => {
   const auth = req.headers().authorization || '';
   if (u.endsWith('/models')) {
     seen.push({ u, auth });
-    if (u.includes('groq')) return auth === 'Bearer gsk_test' ? json({ data: [{ id: 'whisper-large-v3', active: true }, { id: 'llama-3.3-70b-versatile', active: true }, { id: 'meta-llama/llama-4-scout-17b-16e-instruct', active: true }, { id: 'llama-guard-4-12b', active: true }] }) : json({ error: { message: 'Invalid API Key' } }, 401);
+    if (u.includes('groq')) return auth === 'Bearer gsk_test' ? json({ data: [{ id: 'whisper-large-v3', active: true }, { id: 'llama-3.3-70b-versatile', active: true }, { id: 'openai/gpt-oss-120b', active: true }, { id: 'meta-llama/llama-4-scout-17b-16e-instruct', active: true }, { id: 'llama-guard-4-12b', active: true }] }) : json({ error: { message: 'Invalid API Key' } }, 401);
     return json({ data: [] });
   }
   const body = JSON.parse(req.postData() || '{}'), prompt = JSON.stringify(body.messages);
-  seen.push({ u, auth, prompt, model: body.model });
+  seen.push({ u, auth, prompt, model: body.model, max: body.max_tokens, effort: body.reasoning_effort });
   const reply = (content) => json({ choices: [{ message: { content } }] });
   if (mode === 'rate') return json({ error: { message: 'Rate limit reached' } }, 429);
   if (prompt.includes('single word')) return reply('ok');
@@ -84,12 +84,13 @@ check('groq: bad key gives a clear message', /rejected the key/.test(await toast
 await setVal('[data-act="aikey"]', 'gsk_test'); await click('[data-act="loadmodels"]');
 await page.waitForFunction(() => /models loaded/.test(document.body.textContent), { timeout: 5000 });
 let st = await state();
-check('groq: model list drops whisper and guard models', (await page.$$eval('#tm option', (o) => o.map((x) => x.value))).join() === 'llama-3.3-70b-versatile,meta-llama/llama-4-scout-17b-16e-instruct', 'x');
-check('groq: blanks auto-filled (text=70b, vision=scout)', st.ai.groqText === 'llama-3.3-70b-versatile' && /scout/.test(st.ai.groqVision), JSON.stringify(st.ai));
+check('groq: model list drops whisper and guard models', (await page.$$eval('#tm option', (o) => o.map((x) => x.value))).join() === 'llama-3.3-70b-versatile,meta-llama/llama-4-scout-17b-16e-instruct,openai/gpt-oss-120b', 'x');
+check('groq: blanks auto-filled (text=70b, vision=scout)', st.ai.groqText === 'openai/gpt-oss-120b' && /scout/.test(st.ai.groqVision), JSON.stringify(st.ai));
 check('groq: key stored separately from OpenRouter key', st.ai.groqKey === 'gsk_test' && st.ai.key === '', JSON.stringify(st.ai));
 await click('[data-act="testai"]'); await waitToast(/Connected/);
 const t = seen.filter((x) => x.prompt?.includes('single word')).at(-1);
-check('groq: test call goes to api.groq.com with the Groq key and model', /api\.groq\.com\/openai\/v1\/chat\/completions/.test(t.u) && t.auth === 'Bearer gsk_test' && t.model === 'llama-3.3-70b-versatile', JSON.stringify(t));
+check('groq: test call goes to api.groq.com with the Groq key and model', /api\.groq\.com\/openai\/v1\/chat\/completions/.test(t.u) && t.auth === 'Bearer gsk_test' && t.model === 'openai/gpt-oss-120b', JSON.stringify(t));
+check('groq reasoning model: token cap raised and low reasoning effort requested (tiny caps return empty answers)', t.max >= 1500 && t.effort === 'low', JSON.stringify({ max: t.max, effort: t.effort }));
 check('backup export blanks both keys', await page.evaluate(() => { const e = window.__liftbook.exportable(); return e.ai.key === '' && e.ai.groqKey === ''; }));
 
 // 3. plan
@@ -136,11 +137,11 @@ check('picker: exercise saved with validated fields', ne && ne.primary === 'Back
 check('picker: gym equipment updated when the box was ticked', (await state()).gyms.some((g) => g.equip.includes('seatedrow')));
 check('picker: it now appears in the list', /Hammer Iso-Lateral Row/.test(await page.$eval('#plist', (e) => e.textContent)));
 await page.$eval('#q', (e) => { e.value = ''; }); await page.type('#q', 'Zzzz machine');
-await click('[data-act="aiex"]'); await waitToast(/could not place that/);
+await click('[data-act="aiex"]'); await sleep(100); await page.waitForFunction(() => !document.querySelector('[data-act="cancelai"]') && document.querySelector('#q'), { timeout: 5000 }); await waitToast(/could not place that/);
 check('picker: unknown machine is not invented', !(await state()).exercises.some((e) => /Zzzz/.test(e.name)));
 check('picker: picker is restored after an unknown result', !!(await page.$('#q')) && (await page.$eval('#q', (e) => e.value)) === 'Zzzz machine');
 await page.$eval('#q', (e) => { e.value = ''; }); await page.type('#q', 'Wingmaker');
-await click('[data-act="aiex"]'); await waitToast(/could not place that/);
+await click('[data-act="aiex"]'); await sleep(100); await page.waitForFunction(() => !document.querySelector('[data-act="cancelai"]') && document.querySelector('#q'), { timeout: 5000 }); await waitToast(/could not place that/);
 check('picker: invalid muscle from the model is rejected', !(await state()).exercises.some((e) => /Wingmaker/.test(e.name)));
 await click('[data-act="closeov"]');
 

@@ -4,6 +4,7 @@ import * as L from './llm.js';
 import { SEED_EXERCISES, SEED_V, EQUIPMENT, PORTABLE, PRESETS } from './exercises.js';
 import { quoteOfDay, randomQuote } from './quotes.js';
 import { PERSONAS, persona } from './coach.js';
+import { attach3D, get3D, webglSupported } from './body3d.js';
 import { bodySvg, FULL_VIEWBOX, VIEW_MUSCLES } from './body.js';
 
 const KEY = 'liftbook.v1'; // legacy localStorage key (v1 data is migrated into IndexedDB)
@@ -374,18 +375,33 @@ const LV_COL = ['#1e2a3a', '#2f6fb5', '#2dd4bf', '#ffb02e', '#ff5d73'];
 const SCOPE_NAMES = { session: 'Session', week: 'Week', month: 'Month', year: 'Year', all: 'All' };
 const fmtN = (x) => (Math.round(x * 10) / 10).toString();
 
+let _gl = null;
+const webglOk = () => (_gl === null ? (_gl = webglSupported()) : _gl);
+function map3dOn() { if (!webglOk()) return false; if (ui.map3d == null) { try { ui.map3d = localStorage.getItem('liftbook.map3d') !== '0'; } catch (e) { ui.map3d = true; } } return ui.map3d; }
+function setMap3d(on) { ui.map3d = on; try { localStorage.setItem('liftbook.map3d', on ? '1' : '0'); } catch (e) { /* private mode */ } render(); }
+async function mount3d() {
+  const host = $('#b3host'); if (!host) return;
+  try {
+    await attach3D(host, { levels: ui.b3.levels, sel: ui.b3.sel, onSelect: (m) => { if (m) mapSelect(m); else if (ui.sel) { ui.sel = null; render(); } },
+      onLost: () => { _gl = false; ui.map3d = false; toast('3D view stopped (graphics context lost). Showing 2D.'); render(); } });
+    host.querySelector('.b3skel')?.remove();
+  } catch (e) { console.error(e); _gl = false; ui.map3d = false; toast('3D view is not available here. Showing the 2D body.'); render(); }
+}
 function viewMap() {
   const { lo, hi, indirect } = S.settings, scope = ui.mapScope, td = today();
   const sv = C.scopeVolume(S.sessions, S.exercises, scope, td, { indirect });
   const levels = Object.fromEntries(C.MUSCLES.map((m) => [m, C.levelFor(sv.values[m], scope, lo, hi)]));
   const k = scope === 'session' ? 0.5 : 1;
+  const use3d = map3dOn();
+  ui.b3 = { levels, sel: ui.sel };
   const unitL = scope === 'session' ? 'sets' : 'sets/wk';
   return `
     <div class="row"><div class="seg sm grow" role="group" aria-label="Time scope">${C.SCOPES.map((s) => `<button data-act="mapscope" data-v="${s}" aria-pressed="${scope === s}">${SCOPE_NAMES[s]}</button>`).join('')}</div>
-    <button class="btn sm" style="margin-bottom:12px;white-space:nowrap" data-act="mapview" data-v="${ui.mapView === 'front' ? 'back' : 'front'}" aria-label="Show ${ui.mapView === 'front' ? 'back' : 'front'} of body">↻ ${ui.mapView === 'front' ? 'Back' : 'Front'}</button></div>
+    ${use3d ? '' : `<button class="btn sm" style="margin-bottom:12px;white-space:nowrap" data-act="mapview" data-v="${ui.mapView === 'front' ? 'back' : 'front'}" aria-label="Show ${ui.mapView === 'front' ? 'back' : 'front'} of body">↻ ${ui.mapView === 'front' ? 'Back' : 'Front'}</button>`}</div>
     <div class="cols map"><div class="col sticky">
     <div class="mute small">${esc(sv.label)}${S.sessions.length ? '' : '. Log a workout and the map lights up.'}</div>
-    <div class="holo">${bodySvg(ui.mapView, levels, sv.values, ui.sel)}${ui.sel ? `<div class="cap" aria-hidden="true"><b>${ui.sel}</b> ${fmtN(sv.values[ui.sel])} ${unitL} · ${LV_NAMES[levels[ui.sel]]}</div>` : ''}</div>
+    <div class="holo${use3d ? ' is3d' : ''}">${use3d ? '<div class="b3host" id="b3host"><div class="skel b3skel" aria-hidden="true"></div></div>' : bodySvg(ui.mapView, levels, sv.values, ui.sel)}${ui.sel ? `<div class="cap" aria-hidden="true"><b>${ui.sel}</b> ${fmtN(sv.values[ui.sel])} ${unitL} · ${LV_NAMES[levels[ui.sel]]}</div>` : ''}</div>
+    ${webglOk() ? `<div class="b3bar" role="group" aria-label="Body view">${use3d ? ['front', 'back', 'left', 'right'].map((v) => `<button class="btn sm" data-act="m3view" data-v="${v}">${v[0].toUpperCase() + v.slice(1)}</button>`).join('') + `<button class="btn sm" data-act="m3spin" aria-pressed="${get3D()?.isSpinning() ?? true}">Spin</button>` : ''}<button class="btn sm" data-act="m3mode" aria-pressed="${use3d}">${use3d ? '2D' : '3D view'}</button></div>` : ''}
     </div><div class="col">
     <div class="legend" aria-label="Colour legend">${LV_NAMES.map((n, i) => `<span><i style="background:${LV_COL[i]}"></i>${n}</span>`).join('')}</div>
     <div class="mute small">Colour = ${unitL} against your ${fmtN(lo * k)}–${fmtN(hi * k)} guide range${scope === 'session' ? ' (half the weekly range, assuming about two sessions a week)' : ''}. Low means under half of it.</div>
@@ -431,6 +447,7 @@ function targetVB(svg) {
   return [b.x + b.width / 2 - w / 2, b.y + b.height / 2 - h / 2, w, h].map((x) => Math.round(x * 10) / 10);
 }
 function mapAfterRender() {
+  if ($('#b3host')) { mount3d(); return; }
   const svg = $('#body');
   if (!svg) return;
   const to = targetVB(svg), from = ui.vb || to;
@@ -937,6 +954,9 @@ document.addEventListener('click', async (e) => {
   const d = b.dataset;
   switch (d.act) {
     case 'sub': ui.sub[d.k] = d.v; ui.vb = null; render(); break;
+    case 'm3view': get3D()?.view(d.v); break;
+    case 'm3spin': { const on = get3D()?.spin(); b.setAttribute('aria-pressed', String(!!on)); break; }
+    case 'm3mode': setMap3d(!map3dOn()); break;
     case 'mapscope': ui.mapScope = d.v; render(); break;
     case 'mapview': ui.mapView = d.v; if (ui.sel && !VIEW_MUSCLES[d.v].has(ui.sel)) ui.sel = null; render(); break;
     case 'mapreset': ui.sel = null; render(); break;
@@ -1200,7 +1220,7 @@ document.addEventListener('click', async (e) => {
         ui.models = await L.listModels({ provider: c.provider, key: c.key });
         if (c.provider === 'groq') { // fill blanks with a sensible pick; the user can change it
           const pick = (re) => ui.models.find((m) => re.test(m.id))?.id || '';
-          if (!S.ai.groqText) S.ai.groqText = pick(/llama-3\.3-70b/) || pick(/70b/);
+          if (!S.ai.groqText) S.ai.groqText = pick(/gpt-oss-120b/) || pick(/llama.*70b/) || pick(/gpt-oss/) || pick(/qwen/) || ui.models[0]?.id || '';
           if (!S.ai.groqVision) S.ai.groqVision = ui.models.find((m) => m.vision)?.id || '';
           save();
         }
@@ -1358,7 +1378,7 @@ async function init() {
   }
   try { myStamp = localStorage.getItem(STAMP); } catch (e) { /* ignore */ }
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { /* optional */ });
-  window.__liftbook = { get state() { return S; }, flush, save, pull: pullIfStale, openLogger, exportable, get db() { return !!db; } }; // for tests only
+  window.__liftbook = { b3: () => get3D(), get state() { return S; }, flush, save, pull: pullIfStale, openLogger, exportable, get db() { return !!db; } }; // for tests only
   render();
   await splashDone;
   const sp = document.getElementById('splash');

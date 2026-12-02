@@ -285,3 +285,15 @@ select { max-width: 100%; }
 .item.aihelp { border-style: dashed; border-color: #4a3a2a; color: #ffb88a; }
 button:disabled { opacity: .5; cursor: not-allowed; }
 @media (max-width: 999px) { .cols > .col + .col { margin-top: 12px; } }
+
+/* ---------- v8: 3D hologram body ---------- */
+.holo.is3d { background: radial-gradient(ellipse at 50% 38%, rgba(45,212,191,.14), rgba(15,18,24,0) 62%), #0b1016; }
+.b3host { position: relative; height: min(64vh, 540px); min-height: 340px; }
+.b3wrap { position: absolute; inset: 0; outline-offset: -3px; }
+.b3canvas { width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: grab; }
+.b3canvas:active { cursor: grabbing; }
+.b3label { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); background: rgba(10,14,20,.82); border: 1px solid rgba(45,212,191,.45); border-radius: 8px; padding: 4px 10px; font-size: 13px; opacity: 0; transition: opacity .15s; pointer-events: none; }
+.b3skel { position: absolute; inset: 14% 30%; border-radius: 80px; }
+.b3bar { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.b3bar .btn[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+@media (min-width: 1000px) { .b3host { height: min(74vh, 640px); } }

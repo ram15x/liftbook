@@ -111,3 +111,11 @@ Not covered: real phones, real keyboards, real camera. Those need a person.
 - **Food search:** type a food in Add food and tap "Ask AI to estimate"; it goes through the same review screen as photos.
 - **Personas:** `coach.js` holds them. Adding a coach means adding one entry and drawing its avatar.
 - **Limits:** model answers can be wrong. The app checks structure (ids, muscle names, number ranges), not truth.
+
+## v8: 3D hologram body
+- **Progress > Map** now opens a rotatable 3D body by default. Drag (or arrow keys) to rotate, wheel or pinch (or +/-) to zoom, tap a muscle to select it: the camera turns to that side and zooms in, and the others dim. Front/Back/Left/Right buttons, a Spin toggle and a 2D button sit under it. Double-tap or key 0 resets.
+- **Colours** use the same five levels as the list and the 2D body, from your own logged sets.
+- **How it is built:** `body3d-spec.js` describes the figure as ellipsoids (pure data, unit-tested). `body3d.js` renders it with a trimmed three.js build in `vendor/three.min.js` (MIT, built once with esbuild from three r187; no build step for the app). One WebGL canvas is kept for the session and moved between renders.
+- **Fallbacks:** no WebGL, a failed load or a lost graphics context all drop back to the 2D body with a message. The choice (2D/3D) is remembered.
+- **Honest limits:** it is a stylised mannequin made of primitives, not an anatomical model. Muscle regions are "where a lifter would point", not exact. Tested with software WebGL in headless Chrome, not on a real phone GPU. A sculpted model would look much better; that needs a licensed mesh asset.
+- On touch screens the canvas leaves vertical swipes to the page (so you can scroll past it) and rotates on horizontal drags.
