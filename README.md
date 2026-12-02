@@ -97,3 +97,9 @@ Not covered: real phones, real keyboards, real camera. Those need a person.
 - The **Plan tab is gone**: the weekly split lives under Train > Program, calorie and protein targets under Food > Targets.
 - History is paginated (40 workouts at a time).
 - Keyboard (desktop): 1–4 switch tabs, L opens the exercise picker, Enter moves between inline fields and ticks the row.
+
+## v6: look and motion
+- Fonts (Barlow, Barlow Condensed, SIL OFL) are vendored in `fonts/`, so nothing loads from a CDN and the app works offline.
+- Splash loader (barbell plates loading, one quote) shows on cold start for about 1.3 s; shorter with reduced motion; never longer than 5 s. Skipped under automated tests.
+- Motion: view enter on tab change, count-up on Totals numbers, press and hover states, card entrance, skeleton class for AI loading. `prefers-reduced-motion` turns it all off.
+- Quotes are original, in `quotes.js`; the Train screen shows one per day when nothing is logged.

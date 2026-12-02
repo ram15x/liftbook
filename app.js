@@ -2,6 +2,7 @@ import * as C from './core.js';
 import * as DB from './db.js';
 import * as L from './llm.js';
 import { SEED_EXERCISES, SEED_V, EQUIPMENT, PORTABLE, PRESETS } from './exercises.js';
+import { quoteOfDay, randomQuote } from './quotes.js';
 import { bodySvg, FULL_VIEWBOX, VIEW_MUSCLES } from './body.js';
 
 const KEY = 'liftbook.v1'; // legacy localStorage key (v1 data is migrated into IndexedDB)
@@ -218,7 +219,7 @@ function viewLog() {
     <h2>Rest timer</h2><div class="btns">${[60, 90, 120, 180].map((n) => `<button class="btn" data-act="rest" data-sec="${n}">${n}s</button>`).join('')}</div>
     </div><div class="col">
     <h2>Today's workout</h2>
-    ${cards.length ? cards.map(cardHtml).join('') : `<div class="empty"><b>Nothing yet</b>Tap Add exercise, fill in weight and reps, then tick each set when you finish it. Ticked sets are saved.</div>`}
+    ${cards.length ? cards.map(cardHtml).join('') : `<div class="empty"><b>Nothing yet</b>Tap Add exercise, fill in weight and reps, then tick each set when you finish it. Ticked sets are saved.</div><p class="quote">${esc(quoteOfDay(today()))}</p>`}
     </div></div>`;
 }
 
@@ -800,10 +801,29 @@ function render() {
   const titles = { train: 'Train', food: 'Food', progress: 'Progress', more: 'More' };
   $('#top').innerHTML = `<h1>${titles[ui.tab]}</h1>${ui.rest ? '<button class="rest" id="rest" hidden></button>' : ''}`;
   $('#view').classList.toggle('narrow', ui.tab === 'more' || (ui.tab === 'progress' && ui.sub.progress === 'weight') || (ui.tab === 'train' && ui.sub.train === 'program') || (ui.tab === 'food' && ui.sub.food === 'targets'));
+  const vkey = `${ui.tab}/${ui.sub[ui.tab] || ''}`, fresh = vkey !== ui.vkey; ui.vkey = vkey;
   $('#view').innerHTML = { train: viewTrain, food: viewFood, progress: viewProgress, more: viewMore }[ui.tab]();
+  $('#view').classList.toggle('enter', fresh);
+  if (fresh) countUp();
   if (ui.focusCard) { const el = document.querySelector(`[data-card="${CSS.escape(ui.focusCard)}"]`); ui.focusCard = null; el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
   if (ui.tab === 'progress' && ui.sub.progress === 'map') mapAfterRender();
   tick();
+}
+const calm = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || navigator.webdriver;
+function countUp() {
+  if (calm()) return;
+  document.querySelectorAll('.stat b').forEach((el) => {
+    const raw = el.textContent, m = raw.match(/^([+-]?)([\d,]+(?:\.\d+)?)(.*)$/);
+    if (!m) return;
+    const end = parseFloat(m[2].replace(/,/g, '')), dec = (m[2].split('.')[1] || '').length, t0 = performance.now();
+    if (!(end > 0)) return;
+    const step = (t) => {
+      const k = Math.min(1, (t - t0) / 600), v = end * (1 - Math.pow(1 - k, 3));
+      el.textContent = m[1] + (dec ? v.toFixed(dec) : Math.round(v).toLocaleString()) + m[3];
+      if (k < 1) requestAnimationFrame(step); else el.textContent = raw;
+    };
+    requestAnimationFrame(step);
+  });
 }
 function tick() {
   const el = $('#rest');
@@ -1189,5 +1209,13 @@ async function init() {
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { /* optional */ });
   window.__liftbook = { get state() { return S; }, flush, save, pull: pullIfStale, openLogger, exportable, get db() { return !!db; } }; // for tests only
   render();
+  await splashDone;
+  const sp = document.getElementById('splash');
+  if (sp) { sp.classList.add('out'); setTimeout(() => sp.remove(), 450); }
 }
-init();
+const splashEl = document.getElementById('splash');
+if (splashEl && navigator.webdriver) splashEl.remove(); // automated tests: no splash
+else if (splashEl) { document.getElementById('splashq').textContent = randomQuote(); }
+const splashDone = new Promise((r) => setTimeout(r, splashEl && !navigator.webdriver ? (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 150 : 1300) : 0));
+init().catch((e) => { console.error(e); document.getElementById('splash')?.remove(); });
+setTimeout(() => document.getElementById('splash')?.remove(), 5000); // never trap the user behind the loader
