@@ -1,0 +1,78 @@
+# Liftbook
+
+A free, offline-first workout log that counts **hard sets per muscle per week**. No account, no server, no build step: plain HTML + JS, data stays in your browser.
+
+## What it does (v2)
+
+- **Train:** log **one exercise at a time**, right after you do it. Sets are pre-filled from your last session (edit what changed), saved the moment you tap Save, and grouped into one day. Today's planned exercises from your split show as a checklist. Rest timer, edit or delete any entry later, and a notice when a lift hits a new estimated-1RM best.
+- **Gyms and equipment:** make a profile per gym and tick the equipment types it has (leg press, cable machine and so on; brand does not matter). The exercise list shows only what that gym can do ("show all" is one tap). Free-weight lifts keep their strength trend across gyms; machine and cable lifts are tracked per gym because their weights are not comparable.
+- **Food:** log by **photo** (a vision model lists items with estimated grams and macros), by **describing** a meal in text, by **barcode** (Open Food Facts; type the number, or scan on browsers that support it), or **by hand** with no key at all. Every AI result opens in an editable review: change grams and the macros rescale, items whose calories contradict their macros are flagged. Foods you add are saved for one-tap reuse.
+- **Progress:**
+  - **Map:** a front/back body (stylised 2D, hologram look) coloured by sets per week for the scope you pick: latest session, this week, last 4 weeks, last 12 months, or all time. Month, year and all-time are averages per week and never reach back before your first workout. Tap a muscle (or its name in the list) to zoom in and see sets, last trained, your most-used lifts for it, a 12-week mini history, and a cautious read on volume, strength direction and balance.
+  - **Volume** (bars per muscle against your range), **Strength** (estimated-1RM trend per lift) and **Weight** (7-day average and kg/week rate).
+- **Plan:** workout split and weekly schedule (presets or your own), plus a **diet plan**: daily calorie and macro targets computed in code (Mifflin-St Jeor, activity multiplier, goal adjustment, protein per kg), and an optional AI-suggested day of meals you can log in one tap.
+- **Data:** stored in an **IndexedDB database** (separate tables for sessions, exercises, meals, weights, foods), migrated automatically from v1. Backup/restore JSON, CSV export for workouts and food.
+
+## AI setup
+
+More -> AI: paste an OpenRouter key, tap "Load model list", pick a model that supports images for photos (free ones exist, quality varies) and any text model for descriptions and meal plans. "Test connection" checks the key. The key stays on the device, goes only to OpenRouter, and is left out of backups. Photos and text go to OpenRouter and whichever provider serves the model, and some free models may log prompts, so check OpenRouter's privacy settings.
+
+Manual food entry, barcode lookup, targets, workouts and progress all work without a key.
+
+## Run it
+
+ES modules need a web server (opening `index.html` as a file will not work):
+
+```bash
+python -m http.server 8000      # then open http://localhost:8000
+```
+
+To use it on a phone it has to be served over HTTPS (for example GitHub Pages), then "Add to Home Screen". Nothing is published yet.
+
+## Tests
+
+```bash
+node --test tests/core.test.mjs          # 28 unit tests: week math, volume, targets (checked by hand), food parsing, trends, equipment/gym rules, heatmap scopes and levels
+npm i puppeteer-core && node tests/e2e.mjs http://localhost:8000/index.html /path/to/any-photo.jpg
+```
+
+The end-to-end test drives the app in headless Chrome at phone size and checks: logging and volume, IndexedDB contents and reload persistence, migration from v1 data, the AI settings flow, photo/describe/barcode/manual/saved-food logging, grams rescaling, hostile model output rendered as text, rate-limit errors, diet targets and plan, weight and strength charts, backup without the API key, restore and bad-file rejection, no sideways overflow on any screen.
+
+**What the test does not prove:** OpenRouter and Open Food Facts are mocked in it. Separately, from a real Chrome on a neutral origin I confirmed both services accept browser requests and return the shapes the app expects (model list; barcode lookup; an invalid-key POST returned a readable 401). I have **not** run a real photo through a real model, so how accurate the estimates are is unmeasured.
+
+## How the body map decides
+
+- **Colour levels** compare sets per week with your guide range (default 10-20, editable in More): none, low (under half the range), below, in range, above. A single session is judged against half the weekly range, assuming about two sessions per muscle a week.
+- **Strength direction** uses the estimated 1RM trend on lifts whose primary muscle it is. It needs a lift logged in 3+ sessions over at least 2 weeks within the last 12 weeks; changes within +-2% a month are called steady. Those cut-offs are rules of thumb I chose, not established standards, and e1RM moves several percent between sessions on its own.
+- **Balance notes** appear only when one of chest/back, quads/hamstrings, biceps/triceps gets under 60% of the other's weekly sets and the larger side has at least 4 sets a week. They are prompts to check, not instructions.
+- It cannot see form, effort, recovery or injuries, and it never says a muscle is "weak" in absolute terms, because that would need comparison data the app does not have.
+
+## How volume is counted
+
+A set counts if it has at least one rep and is not marked warm-up. Each set counts toward the exercise's **primary** muscle. With the secondary-muscle option on, each secondary muscle gets half a set. That ½ is a convention, not a measurement. Muscle assignments are the usual textbook ones and are editable only by creating a new exercise (v1).
+
+The 10–20 range is a guide, not a rule. Research on weekly sets and muscle growth shows a dose-response trend, and one review suggests roughly 12–20 sets per muscle for young trained men, but those are averages across studies with different methods. The app does not know how close to failure your sets were, your recovery, or your age and experience.
+
+## Known limits
+
+- **The body is a simplified illustration**, not an anatomy atlas: 11 muscle groups, no separate muscle heads (for example, no front/side/rear delts). Splitting them needs a per-exercise mapping I would be guessing at.
+- **Not tested on a real phone.** Tested in desktop Chrome emulating a 390px phone. Install behaviour on iOS and Android, the on-screen keyboard, the camera photo picker and camera barcode scanning are unverified. Barcode camera scanning needs the browser `BarcodeDetector`, which some browsers (notably iOS Safari) lack; typing the number always works.
+- **Photo portion size is the weak link.** A model can name foods well and still guess grams badly, so always check the grams. Mixed Indian dishes (curries, biryani) are the hardest case. Treat calories as approximate, not as a measurement.
+- **Open Food Facts** is crowdsourced, so some products are missing or have wrong numbers, and many Indian packaged foods lack nutrition data.
+- **Diet targets are formula estimates**, often a few hundred kcal off for one person. The weight trend is the real feedback: adjust after 2-3 weeks. This is general information, not medical advice. Do not use it for eating disorders, pregnancy or medical conditions without a professional.
+- **One device only.** There is no sync. Moving phones means backup, then restore. (A cloud database such as Supabase could be added later; the storage layer is isolated in `db.js`.)
+- **Safari can clear site data** for sites unused for a while (an installed home-screen app is treated differently). Export a backup now and then.
+- Each save rewrites every table in one transaction. That is atomic and fast at personal scale; it would not suit tens of thousands of rows.
+
+## Robustness checks (bug hunt)
+
+`node tests/hunt.mjs` tries to break the app: corrupt backups and corrupt database rows, 2000 workouts plus 3000 meals, three time zones, offline reload, two tabs open at once, a 320px screen, junk numbers and hostile names.
+
+What it found and what changed:
+- A backup with broken sets or entries could pass the file check and crash the app. All loaded data now goes through `sanitize()`; unreadable rows are skipped and counted ("Skipped N unreadable rows").
+- Two tabs open at once: the stale tab could erase the other tab's workouts. Tabs now reload from the database when another tab has saved.
+- The set logger accepted `1e999`, negative or text values. Reps must be 1 to 100 and weight 0 to 1000.
+- Editing a meal with 0 g could produce NaN.
+- The service worker was cache-first, so updates would never reach your friends. It is now network-first with the cache as the offline fallback.
+
+Not covered: real phones, real keyboards, real camera. Those need a person.
