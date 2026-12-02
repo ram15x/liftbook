@@ -69,3 +69,7 @@ end $$;
 revoke all on function public.username_available(text), public.email_for_username(text), public.delete_my_account() from public;
 grant execute on function public.username_available(text), public.email_for_username(text) to anon, authenticated;
 grant execute on function public.delete_my_account() to authenticated;
+
+-- Table access for signed-in users (row-level security above still limits them to their own rows).
+grant select, insert, update, delete on public.records to authenticated;
+grant select on public.profiles to authenticated;

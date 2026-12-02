@@ -13,6 +13,7 @@ const ls = {
 // A localStorage override lets you point the app at another project (or a test server) without editing code.
 export function getConfig() {
   const o = ls.get(OVERRIDE_KEY);
+  if (o && o.disabled) return null;
   const c = o && o.url && o.anonKey ? o : SUPABASE;
   return c.url && c.anonKey ? { url: c.url.replace(/\/+$/, ''), anonKey: c.anonKey } : null;
 }

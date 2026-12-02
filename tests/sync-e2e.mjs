@@ -176,7 +176,7 @@ check('after delete: signed out locally', !(await cstat(A)).signedIn);
 DB.confirm = true; const D = await device('D');
 await click(D, '[data-act="authopen"][data-v="up"]'); await setVal(D, '#au_user', 'newbie'); await setVal(D, '#au_email', 'n@example.com'); await setVal(D, '#au_pw', 'longenough1'); await click(D, '#authgo'); await sleep(400);
 check('email confirmation required: clear message, not signed in', /confirm/i.test(await D.$eval('#autherr', (e) => e.textContent)) && !(await cstat(D)).signedIn);
-const E = await browser.createBrowserContext().then((x) => x.newPage()); await E.goto(url, { waitUntil: 'networkidle0' }); await E.waitForFunction(() => window.__liftbook);
+const E = await browser.createBrowserContext().then((x) => x.newPage()); await E.goto(url, { waitUntil: 'networkidle0' }); await E.evaluate(() => localStorage.setItem('liftbook.supabase', JSON.stringify({ disabled: true }))); await E.reload({ waitUntil: 'networkidle0' }); await E.waitForFunction(() => window.__liftbook);
 check('no config: no welcome sheet, no account card', !(await E.evaluate(() => /Welcome to Liftbook/.test(document.body.innerText))) && (await E.evaluate(() => window.__liftbook.cloud().configured)) === false);
 
 const errs = [A, B, C, D].flatMap((p) => p.errs);
