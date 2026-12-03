@@ -77,7 +77,7 @@ function legacy() {
 }
 let S = blank();
 let db = null;
-const ui = { burst: null, restTotal: 0, showAll: false, mapScope: 'week', mapView: 'front', sel: null, vb: null, tab: 'train', sub: { train: 'log', progress: 'totals', food: 'today' }, week: C.weekStart(today()), day: today(), rest: null, openHist: null, models: [], strEx: null, cards: [], drafts: {}, histN: 40, cardsDay: null, totP: 'week', totA: C.ymd(new Date()), pickMuscle: null, stale: false, auth: null, recovery: null, seedH: null, syncWas: '', coach: { busy: '', plan: null, log: [], a: '', b: '', q: '' } };
+const ui = { open: {}, burst: null, restTotal: 0, showAll: false, mapScope: 'week', mapView: 'front', sel: null, vb: null, tab: 'train', sub: { train: 'log', progress: 'totals', food: 'today' }, week: C.weekStart(today()), day: today(), rest: null, openHist: null, models: [], strEx: null, cards: [], drafts: {}, histN: 40, cardsDay: null, totP: 'week', totA: C.ymd(new Date()), pickMuscle: null, stale: false, auth: null, recovery: null, seedH: null, syncWas: '', coach: { busy: '', plan: null, log: [], a: '', b: '', q: '' } };
 
 let saveT = null, dirty = false;
 function save() { dirty = true; clearTimeout(saveT); saveT = setTimeout(flush, 250); cloud?.schedule(); }
@@ -211,18 +211,19 @@ function viewLog() {
   const inWeek = S.sessions.filter((x) => x.date >= days[0] && x.date <= days[6]);
   const wk = C.totals(S.sessions, [], [], S.exercises, 'week', today()), dy = C.totals(S.sessions, [], [], S.exercises, 'day', today());
   const strip = `<div class="wk" aria-label="This week">${days.map((dt, i) => `<div class="${dt === today() ? 'now' : ''}"><small>${DAYS[i][0]}</small><i class="${inWeek.some((x) => x.date === dt) ? 'on' : ''}"></i></div>`).join('')}</div>
-    <div class="mute small" style="margin:-4px 0 10px">Today: ${dy.sets} set${dy.sets === 1 ? '' : 's'} · ${dy.volume.toLocaleString()} ${unit()}. Week: ${wk.days} day${wk.days === 1 ? '' : 's'} · ${wk.sets} set${wk.sets === 1 ? '' : 's'} · ${wk.volume.toLocaleString()} ${unit()}.</div>`;
+    <div class="mute small" style="margin:-4px 0 10px">This week: ${wk.days} workout day${wk.days === 1 ? '' : 's'}, ${wk.sets} set${wk.sets === 1 ? '' : 's'}.</div>`;
   const cutoff = C.ymd(new Date(Date.now() - 60 * 86400000)), cnt = new Map();
   for (const x of S.sessions) if (x.date >= cutoff) for (const en of x.entries) cnt.set(en.exId, (cnt.get(en.exId) || 0) + 1);
-  const quick = [...cnt].filter(([id]) => exById(id) && !onPage.has(id) && C.exAvailable(exById(id), eq)).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([id]) => id);
+  const quick = [...cnt].filter(([id]) => exById(id) && !onPage.has(id) && C.exAvailable(exById(id), eq)).sort((a, b) => b[1] - a[1]).slice(0, 4).map(([id]) => id);
   const tplN = t ? t.ex.filter((id) => exById(id)).length : 0;
   return `<div class="cols"><div class="col">
+    ${!S.sessions.length && !localStorage.getItem('liftbook.hint') ? `<div class="card hint"><div class="row sp"><b>Start here</b><button class="btn sm" data-act="hintx">Got it</button></div><ol><li>Tap <b>Add exercise</b> and pick what you are doing.</li><li>Enter weight and reps, then tick each set when it's done.</li><li>Check <b>Progress</b> to see how you are improving.</li></ol></div>` : ''}
     ${strip}
     ${S.gyms.length > 1 ? `<div class="row" style="margin-bottom:10px"><label class="mute small" for="gymsel">Gym</label><select id="gymsel" class="grow" data-act="gymsel" aria-label="Gym">${S.gyms.map((g) => opt(g.id, S.gymId, esc(g.name))).join('')}</select></div>` : ''}
     <button class="btn pri block" data-act="pick">+ Add exercise</button>
     ${t && !cards.length && tplN ? `<button class="btn block" style="margin-top:8px" data-act="starttpl">Start today's plan: ${esc(t.name)} (${tplN} exercises)</button>` : ''}
     ${quick.length ? `<div class="mute small" style="margin:12px 0 4px">Your usual</div><div class="chips qk">${quick.map((id) => `<button class="chip" data-act="logex" data-id="${id}">${esc(exById(id).name)}</button>`).join('')}</div>` : ''}
-    <h2>Rest timer</h2><div class="btns">${[60, 90, 120, 180].map((n) => `<button class="btn" data-act="rest" data-sec="${n}">${n}s</button>`).join('')}</div>
+    <details class="fold" data-k="rest" ${ui.open.rest ? 'open' : ''}><summary><span><b>Rest timer</b><small>Start one by hand. It also starts when you tick a set.</small></span></summary><div class="foldbody"><div class="btns">${[60, 90, 120, 180].map((n) => `<button class="btn" data-act="rest" data-sec="${n}">${n}s</button>`).join('')}</div></div></details>
     </div><div class="col">
     <h2>Today's workout</h2>
     ${cards.length ? cards.map(cardHtml).join('') : `<div class="empty"><b>Nothing yet</b>Tap Add exercise, fill in weight and reps, then tick each set when you finish it. Ticked sets are saved.</div><p class="quote">${esc(quoteOfDay(today()))}</p>`}
@@ -290,7 +291,7 @@ function viewHistory() {
 }
 
 function viewTrain() {
-  return `${seg('train', ui.sub.train, [['log', 'Workout'], ['history', 'History'], ['program', 'Program']])}${ui.sub.train === 'log' ? viewLog() : ui.sub.train === 'program' ? viewSplit() : viewHistory()}`;
+  return `${seg('train', ui.sub.train, [['log', 'Workout'], ['history', 'History']])}${ui.sub.train === 'program' ? `<button class="btn sm" data-act="sub" data-k="train" data-v="log" style="margin-bottom:10px">‹ Back to workout</button>` : ''}${ui.sub.train === 'log' ? viewLog() : ui.sub.train === 'program' ? viewSplit() : viewHistory()}`;
 }
 
 // ---------- Charts ----------
@@ -473,7 +474,7 @@ function mapSelect(m) {
 }
 
 function viewProgress() {
-  return `${seg('progress', ui.sub.progress, [['totals', 'Totals'], ['map', 'Map'], ['volume', 'Volume'], ['strength', 'Strength'], ['weight', 'Weight']])}${{ totals: viewTotals, map: viewMap, volume: viewVolume, strength: viewStrength, weight: viewBody }[ui.sub.progress]()}`;
+  return `${seg('progress', ui.sub.progress, [['totals', 'Summary'], ['map', 'Muscles'], ['volume', 'Volume'], ['strength', 'Strength'], ['weight', 'Body']])}${{ totals: viewTotals, map: viewMap, volume: viewVolume, strength: viewStrength, weight: viewBody }[ui.sub.progress]()}`;
 }
 
 // ---------- Totals: day, week, month, year, all ----------
@@ -507,7 +508,7 @@ function viewTotals() {
     ${empty ? `<div class="empty"><b>Nothing in this ${p === 'all' ? 'log' : p}</b>Log a workout, a meal or your weight and the totals appear here.</div>` : `
     <div class="cols"><div class="col">
       <h2>Training</h2>
-      <div class="stats">${tile(t.days, t.days === 1 ? 'training day' : 'training days')}${tile(t.sets.toLocaleString(), 'working sets')}${tile(t.reps.toLocaleString(), 'reps')}${tile(t.volume.toLocaleString(), `${unit()} lifted`)}</div>
+      <div class="stats">${tile(t.days, t.days === 1 ? 'training day' : 'training days')}${tile(t.sets.toLocaleString(), 'sets done')}${tile(t.reps.toLocaleString(), 'reps')}${tile(t.volume.toLocaleString(), `${unit()} lifted`)}</div>
       ${t.topLift ? `<div class="card" style="margin-top:10px"><span class="mute small">Best estimated 1RM</span><div><b>${esc(t.topLift.name)}</b> ${fmtN(Math.round(t.topLift.e1rm * 10) / 10)} ${unit()} <span class="mute small">(from ${fmtN(t.topLift.w)} × ${t.topLift.r})</span></div></div>` : ''}
       <h2>Food</h2>
       ${t.food.days ? `<div class="stats">${tile(t.food.avgKcal.toLocaleString(), `kcal per logged day`)}${tile(t.food.avgP, 'g protein per day')}${tile(t.food.kcal.toLocaleString(), `kcal total, ${t.food.days} day${t.food.days === 1 ? '' : 's'}`)}</div>` : '<div class="mute small">No food logged in this period.</div>'}
@@ -558,7 +559,7 @@ function aiCfg() {
 const aiArgs = (kind) => { const c = aiCfg(); return { provider: c.provider, key: c.key, model: kind === 'vision' ? c.vision : c.text }; };
 function aiReady(kind) {
   const c = aiCfg(), m = kind === 'vision' ? c.vision : c.text;
-  if (!c.key || !m) { toast(`Add your ${c.name} key and a model first (More → AI).`); closeOverlay(); ui.tab = 'more'; render(); return null; }
+  if (!c.key || !m) { toast(`Add your ${c.name} key and a model first (More → AI features).`); closeOverlay(); ui.tab = 'more'; ui.open.ai = true; render(); return null; }
   return m;
 }
 const AI_WARN = '<div class="aiwarn" role="note"><b>AI-generated.</b> It can be wrong or out of date. Check the numbers yourself. This is not medical advice.</div>';
@@ -749,9 +750,9 @@ function viewCoach() {
     <div class="btns"><button class="btn pri" data-act="coachplan" ${dis}>What should I train today?</button>
       <button class="btn" data-act="coachtask" data-k="week" ${dis}>Review my week</button>
       <button class="btn" data-act="coachtask" data-k="diet" ${dis}>Diet check</button></div>
-    <div class="card" style="margin-top:10px"><b>Compare two exercises</b>
-      <div class="row" style="margin-top:6px"><select data-act="cca" aria-label="First exercise">${exOpts(cc.a)}</select><select data-act="ccb" aria-label="Second exercise">${exOpts(cc.b)}</select></div>
-      <button class="btn block" style="margin-top:8px" data-act="coachtask" data-k="cmp" ${dis}>Compare</button></div>
+    <details class="fold" data-k="cmp" ${ui.open.cmp ? 'open' : ''}><summary><span><b>Compare two exercises</b><small>Ask the coach which one suits you better</small></span></summary><div class="foldbody">
+      <div class="row"><select data-act="cca" aria-label="First exercise">${exOpts(cc.a)}</select><select data-act="ccb" aria-label="Second exercise">${exOpts(cc.b)}</select></div>
+      <button class="btn block" style="margin-top:8px" data-act="coachtask" data-k="cmp" ${dis}>Compare</button></div></details>
     <div class="row" style="margin-top:10px"><input type="text" id="cq" placeholder="Ask anything about your training" aria-label="Ask the coach" value="${esc(cc.q)}"><button class="btn" data-act="coachtask" data-k="ask" ${dis}>Ask</button></div>
     </div><div class="col">
     ${cc.busy ? `<div class="card"><b>${esc(cc.busy)}</b><div class="skel" style="height:14px"></div><div class="skel" style="height:14px;width:80%"></div><div class="skel" style="height:14px;width:60%"></div><button class="btn sm" data-act="coachcancel">Cancel</button></div>` : ''}
@@ -783,7 +784,7 @@ function coachAddEx(id) {
 
 // ---------- Account and cloud sync ----------
 let cloud = null;
-const APP_BUILD = 'forge-v12';
+const APP_BUILD = 'forge-v13';
 const WELCOME_KEY = 'liftbook.welcomed';
 const ago = (t) => { if (!t) return 'never'; const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 45 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`; };
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -892,6 +893,7 @@ function welcomeSheet() {
   openOverlay(`<b>Welcome to Liftbook</b><p class="mute" style="margin:6px 0 12px">Log workouts and food, see what you train, ask a coach. Your data stays on this device. Create a free account to back it up and use it on more than one device.</p>
     <div class="btns"><button class="btn pri" data-act="authopen" data-v="up">Create account</button><button class="btn" data-act="authopen" data-v="in">Sign in</button><button class="btn" data-act="welcomeno">Not now</button></div>`);
 }
+document.addEventListener('toggle', (e) => { const k = e.target?.dataset?.k; if (k && e.target.tagName === 'DETAILS') ui.open[k] = e.target.open; }, true);
 document.addEventListener('submit', (e) => {
   if (e.target.id === 'authform') { e.preventDefault(); authSubmit(); }
   if (e.target.id === 'fbform') { e.preventDefault(); feedbackSubmit(); }
@@ -905,19 +907,8 @@ document.addEventListener('submit', (e) => {
 function viewMore() {
   const s = S.settings, ai = S.ai, aiC = aiCfg();
   const vm = ui.models.filter((m) => m.vision), tm = ui.models;
-  return `
-    <div id="acct">${acctHtml()}</div>
-    ${cloud?.signedIn ? `<div class="card"><b>Tell me what's broken or missing</b><div class="mute small" style="margin:4px 0 10px">This goes straight to the developer. Bugs, ideas, or what you liked.</div><button class="btn sm" data-act="fbopen">Send feedback</button></div>` : ''}
-    <div class="card"><label class="mute small">Weight unit</label>
-      <select data-act="unit">${opt('kg', s.unit, 'kg')}${opt('lb', s.unit, 'lb')}</select>
-      <label class="mute small" style="display:block;margin-top:8px">Rest timer after each ticked set</label>
-      <select data-act="autorest" aria-label="Auto rest timer">${[[0, 'Off'], [60, '60 s'], [90, '90 s'], [120, '2 min'], [180, '3 min']].map(([v, l]) => opt(v, s.autoRest, l)).join('')}</select>
-      <label class="chk" style="margin-top:8px"><input type="checkbox" data-act="indirect" ${s.indirect ? 'checked' : ''}> Count ½ set for secondary muscles</label>
-      <div class="row" style="margin-top:6px"><div class="grow"><label class="mute small">Guide range, low</label><input type="number" inputmode="numeric" data-act="lo" value="${s.lo}"></div>
-      <div class="grow"><label class="mute small">high</label><input type="number" inputmode="numeric" data-act="hi" value="${s.hi}"></div></div></div>
-    <div class="btns"><button class="btn" data-act="gymmanage">Gyms and equipment</button><button class="btn" data-act="exmanage">Manage exercises</button></div>
-    <h2>AI (coach, exercise lookup, food, meal plans)</h2>
-    <div class="card"><div class="seg" role="group" aria-label="AI provider">${['openrouter', 'groq'].map((p) => `<button data-act="aiprov" data-v="${p}" aria-pressed="${aiC.provider === p}">${L.PROVIDERS[p].name}</button>`).join('')}</div>
+  const dt = (k, title, hint, body, cls = '') => `<details class="fold ${cls}" data-k="${k}" ${ui.open[k] ? 'open' : ''}><summary><span><b>${title}</b><small>${hint}</small></span></summary><div class="foldbody">${body}</div></details>`;
+  const aiBody = `<div class="seg" role="group" aria-label="AI provider">${['openrouter', 'groq'].map((p) => `<button data-act="aiprov" data-v="${p}" aria-pressed="${aiC.provider === p}">${L.PROVIDERS[p].name}</button>`).join('')}</div>
       <label class="mute small" style="display:block;margin-top:8px">${aiC.name} key (<a href="${L.PROVIDERS[aiC.provider].keyUrl}" target="_blank" rel="noopener">get one</a>)</label>
       <input type="password" autocomplete="off" data-act="aikey" value="${esc(aiC.key)}" placeholder="${L.PROVIDERS[aiC.provider].keyHint}" aria-label="${aiC.name} key">
       <label class="mute small">Model for photos (must support images)</label>
@@ -926,13 +917,27 @@ function viewMore() {
       <input type="text" list="tm" data-act="aitm" value="${esc(aiC.provider === 'groq' ? ai.groqText : ai.textModel)}" aria-label="Text model"><datalist id="tm">${tm.map((m) => `<option value="${esc(m.id)}">${m.free ? 'free · ' : ''}${esc(m.name)}</option>`).join('')}</datalist>
       <div class="btns" style="margin-top:8px"><button class="btn sm" data-act="loadmodels">Load model list</button><button class="btn sm" data-act="testai">Test connection</button></div>
       <div class="mute small" style="margin-top:6px">${ui.models.length ? `${ui.models.length} models loaded (${vm.length} with vision${aiC.provider === 'groq' ? ', guessed from the model name' : ''}, ${ui.models.filter((m) => m.free).length} free).` : `Tap "Load model list" to see what your key can use.${aiC.provider === 'groq' ? ' Groq needs the key first.' : ' Free models change often and some log prompts, so check OpenRouter’s privacy settings.'}`}</div>
-      <div class="mute small">Keys are stored per provider on this device and go only to that provider. Photos and text go to ${aiC.name} and the model provider. Keys are left out of backups.</div></div>
-    <h2>Your data</h2>
-    <p class="mute small">Stored in a database in this browser, on this device. Nothing is uploaded unless you use the AI features. Clearing site data erases it, so export now and then.</p>
+      <div class="mute small">Keys are stored per provider on this device and go only to that provider. Photos and text go to ${aiC.name} and the model provider. Keys are left out of backups.</div>`;
+  return `
+    <div id="acct">${acctHtml()}</div>
+    ${cloud?.signedIn ? `<div class="card"><b>Tell me what's broken or missing</b><div class="mute small" style="margin:4px 0 10px">This goes straight to the developer. Bugs, ideas, or what you liked.</div><button class="btn sm" data-act="fbopen">Send feedback</button></div>` : ''}
+    <h2>Preferences</h2>
+    <div class="card"><label class="mute small">Weight unit</label>
+      <select data-act="unit">${opt('kg', s.unit, 'kg')}${opt('lb', s.unit, 'lb')}</select>
+      <label class="mute small" style="display:block;margin-top:8px">Rest timer after each ticked set</label>
+      <select data-act="autorest" aria-label="Auto rest timer">${[[0, 'Off'], [60, '60 s'], [90, '90 s'], [120, '2 min'], [180, '3 min']].map(([v, l]) => opt(v, s.autoRest, l)).join('')}</select></div>
+    <h2>Set up your gym</h2>
+    <div class="btns"><button class="btn" data-act="gymmanage">Gyms and equipment</button><button class="btn" data-act="exmanage">Manage exercises</button><button class="btn" data-act="goto" data-to="train" data-sub="program">Weekly plan</button></div>
+    <h2>Extras</h2>
+    ${dt('adv', 'Fine-tuning', 'How volume is counted and the target range for sets', `<label class="chk"><input type="checkbox" data-act="indirect" ${s.indirect ? 'checked' : ''}> Also give half credit to helper muscles (e.g. triceps on bench)</label>
+      <div class="row" style="margin-top:6px"><div class="grow"><label class="mute small">Weekly sets target, low</label><input type="number" inputmode="numeric" data-act="lo" value="${s.lo}"></div>
+      <div class="grow"><label class="mute small">high</label><input type="number" inputmode="numeric" data-act="hi" value="${s.hi}"></div></div>`)}
+    ${dt('ai', 'AI features (optional)', 'Needed for the Coach, food photos and exercise lookup. Everything else works without it.', aiBody)}
+    ${dt('data', 'Backup and reset', 'Export your data, restore it, or erase everything', `<p class="mute small" style="margin-top:0">Stored in a database in this browser, on this device. Nothing is uploaded unless you use the AI features or sign in. Clearing site data erases it, so export now and then.</p>
     <div class="btns"><button class="btn" data-act="exportjson">Backup (JSON)</button><button class="btn" data-act="exportcsv">Workouts CSV</button><button class="btn" data-act="exportfood">Food CSV</button><button class="btn" data-act="importjson">Restore JSON</button></div>
     <input type="file" id="file" accept="application/json,.json" hidden>
-    <h2>Danger</h2><button class="btn danger" data-act="reset">Erase everything</button>
-    <p class="mute small" style="margin-top:20px">Liftbook v2 · ${db ? 'IndexedDB storage' : 'basic storage (database unavailable)'}</p>`;
+    <button class="btn danger" style="margin-top:12px" data-act="reset">Erase everything</button>`)}
+    <p class="mute small" style="margin-top:20px">Liftbook · ${APP_BUILD} · ${db ? 'IndexedDB storage' : 'basic storage (database unavailable)'}</p>`;
 }
 
 // ---------- Overlay (picker, template editor, etc.) ----------
@@ -1085,7 +1090,7 @@ function foodCSV() {
 // ---------- Events ----------
 document.addEventListener('click', async (e) => {
   const tab = e.target.closest('[data-tab]');
-  if (tab && !tab.dataset.act) { ui.tab = tab.dataset.tab; ui.vb = null; render(); window.scrollTo(0, 0); return; }
+  if (tab && !tab.dataset.act) { if (ui.tab === 'train' && tab.dataset.tab !== 'train' && ui.sub.train === 'program') ui.sub.train = 'log'; ui.tab = tab.dataset.tab; ui.vb = null; render(); window.scrollTo(0, 0); return; }
   if (e.target.id === 'rest') { ui.rest = null; render(); return; }
   const mz = e.target.closest('[data-m]');
   if (mz) { mapSelect(mz.dataset.m); return; }
@@ -1100,7 +1105,8 @@ document.addEventListener('click', async (e) => {
     case 'mapscope': ui.mapScope = d.v; render(); break;
     case 'mapview': ui.mapView = d.v; if (ui.sel && !VIEW_MUSCLES[d.v].has(ui.sel)) ui.sel = null; render(); break;
     case 'mapreset': ui.sel = null; render(); break;
-    case 'goto': ui.tab = d.tab; if (d.sub) ui.sub[d.tab] = d.sub; render(); break;
+    case 'hintx': try { localStorage.setItem('liftbook.hint', '1'); } catch {} render(); break;
+    case 'goto': ui.tab = d.to || d.tab; if (d.sub) ui.sub[ui.tab] = d.sub; render(); break;
     case 'logex': addCard(d.id); break;
     case 'pick': openPicker('log'); break;
     case 'showall': ui.showAll = true; if (ui.picker) { $('#plist').innerHTML = pickerList($('#q').value); } break;

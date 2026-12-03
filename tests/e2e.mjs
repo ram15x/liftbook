@@ -86,7 +86,7 @@ await setVal('[data-act="gymsel"]', 'g1'); // back to the fully equipped gym
 assert.equal((await state()).gymId, 'g1');
 
 // ================= SPLIT (now under Train > Program) + START TODAY'S PLAN =================
-await tab('train'); await sub('train', 'program');
+await tab('more'); await click('[data-act="goto"][data-sub="program"]');
 await click('[data-act="preset"][data-i="0"]');
 s = await state();
 assert.equal(s.templates.length, 3);
@@ -466,7 +466,7 @@ await tab('train'); await tab('progress'); // leaving and returning keeps the se
 assert.ok(await page.$('#body'));
 
 // ================= LAYOUT: no sideways overflow anywhere =================
-for (const [t, subs] of [['train', ['log', 'history', 'program']], ['food', ['today', 'targets']], ['progress', ['totals', 'map', 'volume', 'strength', 'weight']], ['more', [null]]]) {
+for (const [t, subs] of [['train', ['log', 'history']], ['food', ['today', 'targets']], ['progress', ['totals', 'map', 'volume', 'strength', 'weight']], ['more', [null]]]) {
   await tab(t);
   for (const sb of subs) {
     if (sb) await sub(t, sb);

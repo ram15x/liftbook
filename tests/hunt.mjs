@@ -25,7 +25,7 @@ async function open(w = 390, tz) {
 const click = (p, sel) => p.$eval(sel, (el) => (el.click ? el.click() : el.dispatchEvent(new MouseEvent('click', { bubbles: true }))));
 const wipe = async (p) => { await p.evaluate(async () => { localStorage.clear(); await new Promise((r) => { const q = indexedDB.deleteDatabase('liftbook'); q.onsuccess = q.onerror = q.onblocked = r; }); }); await p.reload({ waitUntil: 'networkidle0' }); await p.waitForFunction(() => window.__liftbook, { timeout: 10000 }); };
 const walk = async (p) => {
-  for (const [t, subs] of [['train', ['log', 'history', 'program']], ['food', ['today', 'targets']], ['progress', ['totals', 'map', 'volume', 'strength', 'weight']], ['more', []]]) {
+  for (const [t, subs] of [['train', ['log', 'history']], ['food', ['today', 'targets']], ['progress', ['totals', 'map', 'volume', 'strength', 'weight']], ['more', []]]) {
     await click(p, `[data-tab="${t}"]`);
     for (const s of subs) await click(p, `[data-act="sub"][data-v="${s}"]`);
   }
@@ -85,7 +85,7 @@ const importFile = async (p, obj, name) => { const f = `/tmp/lbt/${name}.json`; 
   await p.waitForFunction(() => window.__liftbook.state.sessions.length > 1000, { timeout: 20000 });
   check('scale: import 2000 sessions + 3000 meals', true, `${Date.now() - t0}ms`);
   const times = {};
-  for (const [t, subs] of [['train', ['log', 'history', 'program']], ['food', ['today', 'targets']], ['progress', ['totals', 'map', 'volume', 'strength', 'weight']]]) {
+  for (const [t, subs] of [['train', ['log', 'history']], ['food', ['today', 'targets']], ['progress', ['totals', 'map', 'volume', 'strength', 'weight']]]) {
     await click(p, `[data-tab="${t}"]`);
     for (const s of subs.length ? subs : [null]) { const a = Date.now(); if (s) await click(p, `[data-act="sub"][data-v="${s}"]`); times[s || t] = Date.now() - a; }
   }
@@ -148,7 +148,7 @@ for (const tz of ['America/Los_Angeles', 'Pacific/Kiritimati', 'Asia/Calcutta'])
 {
   const p = await open(320); await wipe(p);
   const bad = [];
-  for (const [t, subs] of [['train', ['log', 'history', 'program']], ['food', ['today', 'targets']], ['progress', ['totals', 'map', 'volume', 'strength', 'weight']], ['more', []]]) {
+  for (const [t, subs] of [['train', ['log', 'history']], ['food', ['today', 'targets']], ['progress', ['totals', 'map', 'volume', 'strength', 'weight']], ['more', []]]) {
     await click(p, `[data-tab="${t}"]`);
     for (const s of subs.length ? subs : [null]) { if (s) await click(p, `[data-act="sub"][data-v="${s}"]`); const o = await overflow(p); if (o > 0) bad.push(`${t}/${s}:+${o}px`); }
   }
@@ -230,7 +230,7 @@ for (const tz of ['America/Los_Angeles', 'Pacific/Kiritimati', 'Asia/Calcutta'])
     window.__liftbook.save(); });
   await p.evaluate(() => window.__liftbook.flush()); await p.reload({ waitUntil: 'networkidle0' });
   const html = await p.evaluate(() => document.querySelector('#view, main, body').innerText);
-  check('train: week strip shows week totals', /Week: \d+ day/.test(html), html.slice(0, 80).replace(/\n/g, ' '));
+  check('train: week strip shows week totals', /This week: \d+ workout day/.test(html), html.slice(0, 80).replace(/\n/g, ' '));
   const usual = await p.$$eval('.qk .chip', (c) => c.length);
   check('train: "your usual" quick picks appear', usual >= 1, `chips=${usual}`);
   // stepper
@@ -269,7 +269,7 @@ for (const tz of ['America/Los_Angeles', 'Pacific/Kiritimati', 'Asia/Calcutta'])
   const bad = [];
   for (const w of widths) {
     await p.setViewport({ width: w, height: 900 });
-    for (const [t, subs] of [['train', ['log', 'history', 'program']], ['food', ['today', 'targets']], ['progress', ['totals', 'map', 'volume', 'strength', 'weight']], ['more', []]]) {
+    for (const [t, subs] of [['train', ['log', 'history']], ['food', ['today', 'targets']], ['progress', ['totals', 'map', 'volume', 'strength', 'weight']], ['more', []]]) {
       await click(p, `[data-tab="${t}"]`);
       for (const s of subs.length ? subs : [null]) { if (s) await click(p, `[data-act="sub"][data-v="${s}"]`); const o = await overflow(p); if (o > 0) bad.push(`${w}:${t}/${s}:+${o}`); }
     }
