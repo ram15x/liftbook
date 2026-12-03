@@ -1,8 +1,10 @@
 # Liftbook
 
-A free, offline-first workout log that counts **hard sets per muscle per week**. No account, no server, no build step: plain HTML + JS, data stays in your browser.
+A free, offline-first workout log that counts **hard sets per muscle per week**. No build step: plain HTML + JS, data lives in your browser. An account is optional and only needed to back up or sync across devices.
 
-## What it does (v2)
+Live: https://ram15x.github.io/liftbook/ (install it from your browser's menu with "Add to Home screen").
+
+## What it does
 
 - **Train:** log **one exercise at a time**, right after you do it. Sets are pre-filled from your last session (edit what changed), saved the moment you tap Save, and grouped into one day. Today's planned exercises from your split show as a checklist. Rest timer, edit or delete any entry later, and a notice when a lift hits a new estimated-1RM best.
 - **Gyms and equipment:** make a profile per gym and tick the equipment types it has (leg press, cable machine and so on; brand does not matter). The exercise list shows only what that gym can do ("show all" is one tap). Free-weight lifts keep their strength trend across gyms; machine and cable lifts are tracked per gym because their weights are not comparable.
@@ -15,7 +17,7 @@ A free, offline-first workout log that counts **hard sets per muscle per week**.
 
 ## AI setup
 
-More -> AI: paste an OpenRouter key, tap "Load model list", pick a model that supports images for photos (free ones exist, quality varies) and any text model for descriptions and meal plans. "Test connection" checks the key. The key stays on the device, goes only to OpenRouter, and is left out of backups. Photos and text go to OpenRouter and whichever provider serves the model, and some free models may log prompts, so check OpenRouter's privacy settings.
+More → AI features (optional, collapsed by default): paste an OpenRouter key, tap "Load model list", pick a model that supports images for photos (free ones exist, quality varies) and any text model for descriptions and meal plans. "Test connection" checks the key. The key stays on the device, goes only to OpenRouter, and is left out of backups. Photos and text go to OpenRouter and whichever provider serves the model, and some free models may log prompts, so check OpenRouter's privacy settings.
 
 Manual food entry, barcode lookup, targets, workouts and progress all work without a key.
 
@@ -27,16 +29,24 @@ ES modules need a web server (opening `index.html` as a file will not work):
 python -m http.server 8000      # then open http://localhost:8000
 ```
 
-To use it on a phone it has to be served over HTTPS (for example GitHub Pages), then "Add to Home Screen". Nothing is published yet.
+On a phone it has to be served over HTTPS (this repo deploys to GitHub Pages), then "Add to Home Screen".
 
 ## Tests
 
 ```bash
-node --test tests/core.test.mjs          # 28 unit tests: week math, volume, targets (checked by hand), food parsing, trends, equipment/gym rules, heatmap scopes and levels
-npm i puppeteer-core && node tests/e2e.mjs http://localhost:8000/index.html /path/to/any-photo.jpg
+npm i puppeteer-core            # only needed for the browser tests
+node --test tests/*.test.mjs    # 71 unit tests: week math, volume, targets, trends, gyms, totals, coach, 3D spec, sync merge rules
+# with the app served on http://localhost:8765 (python -m http.server 8765):
+node tests/e2e.mjs              # full phone-size walkthrough
+node tests/hunt.mjs             # 44 robustness checks (overflow at 320px, hostile input, restore, ...)
+node tests/coach-e2e.mjs        # 36 checks: AI coach, Groq/OpenRouter, lookups (mocked)
+node tests/b3-e2e.mjs           # 30 checks: 3D body
+node tests/sync-e2e.mjs         # 39 checks: accounts and sync against a fake Supabase
 ```
 
-The end-to-end test drives the app in headless Chrome at phone size and checks: logging and volume, IndexedDB contents and reload persistence, migration from v1 data, the AI settings flow, photo/describe/barcode/manual/saved-food logging, grams rescaling, hostile model output rendered as text, rate-limit errors, diet targets and plan, weight and strength charts, backup without the API key, restore and bad-file rejection, no sideways overflow on any screen.
+Browser tests expect Chrome at `/usr/bin/google-chrome` and a few use a sample photo path; edit the top of each script for your machine.
+
+The end-to-end tests drive the app in headless Chrome at phone size and check: logging and volume, IndexedDB contents and reload persistence, migration from v1 data, the AI settings flow, photo/describe/barcode/manual/saved-food logging, grams rescaling, hostile model output rendered as text, rate-limit errors, diet targets and plan, charts, backup without the API key, restore and bad-file rejection, no sideways overflow on any screen.
 
 **What the test does not prove:** OpenRouter and Open Food Facts are mocked in it. Separately, from a real Chrome on a neutral origin I confirmed both services accept browser requests and return the shapes the app expects (model list; barcode lookup; an invalid-key POST returned a readable 401). I have **not** run a real photo through a real model, so how accurate the estimates are is unmeasured.
 
@@ -129,3 +139,20 @@ Optional. Without `config.js` filled in the app behaves exactly as before (local
 - Row-level security: each user only reads and writes their own rows. Setup: see `supabase/README.md` and `supabase/schema.sql`.
 - Trade-off, stated plainly: sign-in by username needs a public RPC (`email_for_username`) that returns the email for a username, so anyone can look up a username's email. Fine for a small friends-only app; not for a public product.
 - Tests: `tests/sync.test.mjs` (pure merge rules) and `tests/sync-e2e.mjs` (fake Supabase server: sign-up, sign-in, two devices, offline, expired token, rate limit, account switch, password recovery, account deletion). These prove the client; the real project gets its own check.
+
+## v10: Forge theme
+- New look: dark steel with a heat-orange accent, knurled header and tabs with icons, gradient primary buttons, a plate-clank animation when you tick a set, a rest pill that fills and turns hot in the last 10 seconds, bars that grow on screen entry, and a gold plate burst on a new PR. Everything respects `prefers-reduced-motion`.
+- Icons and manifest were redrawn to match.
+
+## v11: touch and contrast pass
+- An automated audit (tap-target size, contrast, overflow) drove fixes: 44 px minimum targets on touch screens, higher-contrast links, dark ink on the orange buttons. No horizontal overflow down to 320 px.
+
+## v12: in-app feedback
+- Signed-in users can send a bug, idea or "liked this" note from More. It goes to an insert-only `feedback` table in Supabase (users cannot read it back). Only the app build, tab, screen size and user name are attached.
+- The service worker now revalidates files on every load, so a deploy reaches phones on the next open instead of up to ten minutes later.
+
+## v13: less clutter
+- **Train** shows only Workout and History. The weekly plan moved to More → Weekly plan. The rest timer is folded away and the first-run screen has a three-step "Start here" card.
+- **More** is grouped: account, preferences (unit, rest timer), gym setup, then collapsed Extras: Fine-tuning, AI features (optional) and Backup and reset. Open/closed state is remembered while the app is open.
+- **Coach:** "Compare two exercises" is collapsed. **Progress** tabs are Summary, Muscles, Volume, Strength, Body.
+- Plainer wording for "secondary muscles" and "guide range".
