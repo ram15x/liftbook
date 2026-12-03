@@ -783,6 +783,7 @@ function coachAddEx(id) {
 
 // ---------- Account and cloud sync ----------
 let cloud = null;
+const APP_BUILD = 'forge-v12';
 const WELCOME_KEY = 'liftbook.welcomed';
 const ago = (t) => { if (!t) return 'never'; const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 45 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`; };
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
@@ -861,6 +862,27 @@ async function authSubmit() {
     closeOverlay(); toast(`Signed in as ${cloud.user.username || cloud.user.email}. Syncing…`); render();
   } catch (e) { err(e.message); btn.disabled = false; }
 }
+function feedbackSheet(msg = '') {
+  openOverlay(`<div class="row sp"><b>Send feedback</b><button class="btn sm" data-act="closeov">Close</button></div>
+    <form id="fbform" novalidate>
+      <label class="mute small" for="fb_kind">What is it?</label>
+      <select id="fb_kind"><option value="bug">Something is broken</option><option value="idea">An idea or something missing</option><option value="like">Something I liked</option></select>
+      <label class="mute small" for="fb_msg">Details (what you did, what you expected, what happened)</label>
+      <textarea id="fb_msg" rows="6" maxlength="2000" style="width:100%"></textarea>
+      <div id="fberr" class="small warnt" role="alert" style="min-height:20px;margin:6px 0">${esc(msg)}</div>
+      <button class="btn pri block" type="submit" id="fbgo">Send</button>
+    </form>
+    <div class="mute small" style="margin-top:10px">We attach your username, this screen's size and the app version. Nothing else from your training data.</div>`);
+  setTimeout(() => $('#fb_msg')?.focus(), 50);
+}
+async function feedbackSubmit() {
+  const err = (m) => { const e = $('#fberr'); if (e) e.textContent = m; }, btn = $('#fbgo');
+  btn.disabled = true; err('');
+  try {
+    await cloud.sendFeedback({ kind: $('#fb_kind').value, message: $('#fb_msg').value, meta: { app: APP_BUILD, tab: ui.tab, w: innerWidth, h: innerHeight, user: cloud.user?.username || '', ua: navigator.userAgent.slice(0, 160) } });
+    closeOverlay(); toast('Thanks, got it');
+  } catch (e) { err(e.message || 'Could not send. Check your connection and try again.'); btn.disabled = false; }
+}
 function recoverySheet(session) {
   ui.recovery = session;
   openOverlay(`<b>Set a new password</b><form id="recform" novalidate><label class="mute small" for="rc_pw">New password (8+ characters)</label><input id="rc_pw" type="password" autocomplete="new-password"><div id="autherr" class="small warnt" role="alert" style="min-height:20px;margin:6px 0"></div><button class="btn pri block" type="submit">Save password and sign in</button></form>`);
@@ -872,6 +894,7 @@ function welcomeSheet() {
 }
 document.addEventListener('submit', (e) => {
   if (e.target.id === 'authform') { e.preventDefault(); authSubmit(); }
+  if (e.target.id === 'fbform') { e.preventDefault(); feedbackSubmit(); }
   if (e.target.id === 'recform') {
     e.preventDefault(); const pw = $('#rc_pw').value, err = (m) => { $('#autherr').textContent = m; };
     cloud.setPassword(pw, ui.recovery).then(() => { ui.recovery = null; closeOverlay(); toast('Password updated. You are signed in.'); render(); }).catch((x) => err(x.message));
@@ -884,6 +907,7 @@ function viewMore() {
   const vm = ui.models.filter((m) => m.vision), tm = ui.models;
   return `
     <div id="acct">${acctHtml()}</div>
+    ${cloud?.signedIn ? `<div class="card"><b>Tell me what's broken or missing</b><div class="mute small" style="margin:4px 0 10px">This goes straight to the developer. Bugs, ideas, or what you liked.</div><button class="btn sm" data-act="fbopen">Send feedback</button></div>` : ''}
     <div class="card"><label class="mute small">Weight unit</label>
       <select data-act="unit">${opt('kg', s.unit, 'kg')}${opt('lb', s.unit, 'lb')}</select>
       <label class="mute small" style="display:block;margin-top:8px">Rest timer after each ticked set</label>
@@ -1267,6 +1291,7 @@ document.addEventListener('click', async (e) => {
       if (r) showReview(r.items, 'text', r.dropped); break;
     }
     // account
+    case 'fbopen': feedbackSheet(); break;
     case 'authopen': authSheet(d.v); break;
     case 'welcomeno': try { localStorage.setItem(WELCOME_KEY, '1'); } catch (e) { /* ignore */ } closeOverlay(); break;
     case 'syncnow': cloud.syncNow({ reason: 'manual' }); break;
