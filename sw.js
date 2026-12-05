@@ -1,6 +1,6 @@
 // Network-first app shell: online you always get the latest files, offline you get the last copy.
 // (Cache-first would keep friends on old code until someone remembered to bump VERSION.)
-const VERSION = 'liftbook-v13';
+const VERSION = 'liftbook-v14';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'core.js', 'db.js', 'llm.js', 'body.js', 'exercises.js', 'quotes.js', 'coach.js', 'body3d.js', 'body3d-spec.js', 'sync.js', 'sync-core.js', 'config.js', 'vendor/three.min.js', 'fonts/barlow-latin-400-normal.woff2', 'fonts/barlow-latin-500-normal.woff2', 'fonts/barlow-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-600-normal.woff2', 'fonts/barlow-condensed-latin-700-normal.woff2', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {

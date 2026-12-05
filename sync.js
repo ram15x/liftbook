@@ -151,6 +151,13 @@ export class Cloud {
     if (wipe) { await this.o.resetLocal(); this.meta = Y.emptyMeta(); this.saveMeta(); }
     this.emit({ state: 'signedout', error: '' });
   }
+  async sendFeedback({ kind, message, meta }) {
+    message = String(message || '').trim();
+    if (!['bug', 'idea', 'like'].includes(kind)) throw new Error('Pick what kind of feedback this is.');
+    if (message.length < 3) throw new Error('Write a few words first.');
+    if (message.length > 2000) throw new Error('Too long: keep it under 2000 characters.');
+    await this.rest('/rest/v1/feedback', { method: 'POST', body: { kind, message, meta: meta || null }, headers: { Prefer: 'return=minimal' } });
+  }
   async deleteAccount() {
     await this.rest('/rest/v1/rpc/delete_my_account', { method: 'POST', body: {} });
     this.auth = null; this.saveAuth(); this.meta = Y.emptyMeta(); this.saveMeta(); clearInterval(this.tick); this.tick = null; this.started = false;

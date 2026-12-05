@@ -73,3 +73,18 @@ grant execute on function public.delete_my_account() to authenticated;
 -- Table access for signed-in users (row-level security above still limits them to their own rows).
 grant select, insert, update, delete on public.records to authenticated;
 grant select on public.profiles to authenticated;
+
+-- In-app feedback from signed-in testers. Insert-only: people can send, nobody can read anyone's feedback through the API.
+-- You read it in the dashboard (Table Editor -> feedback), which uses the owner role.
+create table if not exists public.feedback (
+  id         bigint generated always as identity primary key,
+  user_id    uuid not null default auth.uid() references auth.users (id) on delete cascade,
+  kind       text not null check (kind in ('bug','idea','like')),
+  message    text not null check (char_length(message) between 3 and 2000),
+  meta       jsonb check (meta is null or pg_column_size(meta) < 4000),
+  created_at timestamptz not null default now()
+);
+alter table public.feedback enable row level security;
+drop policy if exists "send own feedback" on public.feedback;
+create policy "send own feedback" on public.feedback for insert to authenticated with check (user_id = auth.uid());
+grant insert on public.feedback to authenticated;

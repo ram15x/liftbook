@@ -784,7 +784,7 @@ function coachAddEx(id) {
 
 // ---------- Account and cloud sync ----------
 let cloud = null;
-const APP_BUILD = 'forge-v13';
+const APP_BUILD = 'forge-v14';
 const WELCOME_KEY = 'liftbook.welcomed';
 const ago = (t) => { if (!t) return 'never'; const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 45 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`; };
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;

@@ -8,7 +8,7 @@ const results = []; const check = (n, ok, d = '') => { results.push(ok); console
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---- fake server (shared by both devices) ----
-const DB = { users: [], profiles: [], records: [], tok: new Map(), log: [], clock: Date.now(), fail: null, nextId: 1 };
+const DB = { feedback: [], users: [], profiles: [], records: [], tok: new Map(), log: [], clock: Date.now(), fail: null, nextId: 1 };
 const stamp = () => new Date(DB.clock += 1000).toISOString();
 const J = (req, o, status = 200) => req.respond({ status, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: o === undefined ? '' : JSON.stringify(o) });
 const session = (u) => { const t = 'tok' + DB.nextId++; DB.tok.set(t, u.id); const rt = 'rt' + DB.nextId++; (u.rts ||= new Set()).add(rt); return { access_token: t, refresh_token: rt, expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, user: { id: u.id, email: u.email, user_metadata: { username: u.username } } }; };
@@ -38,6 +38,7 @@ function handle(req) {
   if (!uid) return J(req, { message: 'JWT expired', code: 'PGRST301' }, 401);
   if (p === '/rest/v1/profiles') return J(req, DB.users.filter((x) => x.id === uid).map((x) => ({ username: x.username })));
   if (p === '/rest/v1/rpc/delete_my_account') { DB.users = DB.users.filter((x) => x.id !== uid); DB.records = DB.records.filter((r) => r.user_id !== uid); return J(req, null); }
+  if (p === '/rest/v1/feedback' && m === 'POST') { if (!['bug', 'idea', 'like'].includes(body.kind)) return J(req, { message: 'bad kind' }, 400); DB.feedback.push({ ...body, user_id: uid }); return J(req, undefined, 201); }
   if (p === '/rest/v1/records' && m === 'GET') {
     const gt = (q.get('updated_at') || '').replace(/^gt\./, ''); const off = +q.get('offset') || 0, lim = +q.get('limit') || 1000;
     const rows = DB.records.filter((r) => r.user_id === uid && (!gt || r.updated_at > gt)).sort((a, b) => a.updated_at.localeCompare(b.updated_at) || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
@@ -98,6 +99,16 @@ check('status idle, nothing pending', (await cstat(A)).state === 'idle' && (awai
 await toMore(A); await waitSel(A, '.acct');
 const card = await A.$eval('.acct', (e) => e.innerText);
 check('account card shows username, email and synced', /ram_x/.test(card) && /ram@example.com/.test(card) && /Synced/.test(card), card);
+
+// ===== feedback =====
+await click(A, '[data-act="fbopen"]'); await waitSel(A, '#fbform');
+await click(A, '#fbgo'); await sleep(200);
+check('feedback: empty message refused locally', /few words/.test(await A.$eval('#fberr', (e) => e.textContent)) && DB.feedback.length === 0);
+await A.select('#fb_kind', 'bug'); await setVal(A, '#fb_msg', 'The rest timer did not start after ticking a set');
+await A.$eval('#fbform', (f) => f.requestSubmit()); await sleep(400);
+check('feedback sent with kind, message and meta', DB.feedback.length === 1 && DB.feedback[0].kind === 'bug' && /rest timer/.test(DB.feedback[0].message) && DB.feedback[0].meta.user === 'ram_x' && DB.feedback[0].meta.app && DB.feedback[0].user_id === DB.users[0].id);
+check('feedback sheet closes and thanks', !(await A.$('#fbform')) && /Thanks/.test(await A.evaluate(() => document.body.innerText)));
+check('no training data in feedback meta', !/sessions|weights|meals/.test(JSON.stringify(DB.feedback[0].meta)));
 
 // ===== Device B: sign in by username, gets data =====
 const B = await device('B');
