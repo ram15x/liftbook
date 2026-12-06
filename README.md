@@ -70,7 +70,7 @@ The 10–20 range is a guide, not a rule. Research on weekly sets and muscle gro
 - **Photo portion size is the weak link.** A model can name foods well and still guess grams badly, so always check the grams. Mixed Indian dishes (curries, biryani) are the hardest case. Treat calories as approximate, not as a measurement.
 - **Open Food Facts** is crowdsourced, so some products are missing or have wrong numbers, and many Indian packaged foods lack nutrition data.
 - **Diet targets are formula estimates**, often a few hundred kcal off for one person. The weight trend is the real feedback: adjust after 2-3 weeks. This is general information, not medical advice. Do not use it for eating disorders, pregnancy or medical conditions without a professional.
-- **One device only.** There is no sync. Moving phones means backup, then restore. (A cloud database such as Supabase could be added later; the storage layer is isolated in `db.js`.)
+- **Sync needs an account.** Without one the app is one device only, and moving phones means backup, then restore. With an account, records sync per record and the last save wins, so editing the same record offline on two devices keeps only the later edit.
 - **Safari can clear site data** for sites unused for a while (an installed home-screen app is treated differently). Export a backup now and then.
 - Each save rewrites every table in one transaction. That is atomic and fast at personal scale; it would not suit tens of thousands of rows.
 
@@ -148,7 +148,7 @@ Optional. Without `config.js` filled in the app behaves exactly as before (local
 - An automated audit (tap-target size, contrast, overflow) drove fixes: 44 px minimum targets on touch screens, higher-contrast links, dark ink on the orange buttons. No horizontal overflow down to 320 px.
 
 ## v12: in-app feedback
-- Signed-in users can send a bug, idea or "liked this" note from More. It goes to an insert-only `feedback` table in Supabase (users cannot read it back). Only the app build, tab, screen size and user name are attached.
+- Signed-in users can send a bug, idea or "liked this" note from More. It goes to an insert-only `feedback` table in Supabase (users cannot read it back). Only the app build, tab, screen size, browser user-agent text (first 160 characters) and user name are attached.
 - The service worker now revalidates files on every load, so a deploy reaches phones on the next open instead of up to ten minutes later.
 
 ## v13: less clutter

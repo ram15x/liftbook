@@ -873,7 +873,7 @@ function feedbackSheet(msg = '') {
       <div id="fberr" class="small warnt" role="alert" style="min-height:20px;margin:6px 0">${esc(msg)}</div>
       <button class="btn pri block" type="submit" id="fbgo">Send</button>
     </form>
-    <div class="mute small" style="margin-top:10px">We attach your username, this screen's size and the app version. Nothing else from your training data.</div>`);
+    <div class="mute small" style="margin-top:10px">We attach your username, this screen's size, your browser's name and the app version. Nothing else from your training data.</div>`);
   setTimeout(() => $('#fb_msg')?.focus(), 50);
 }
 async function feedbackSubmit() {
